@@ -174,6 +174,9 @@ PATCHES = {
          '    label(r, "③ 인증서 암호", "이미 저장돼 있어요 — 바꿀 때만 넣으세요" if saved_pw else "나이스 로그인할 때 넣는 그 암호")\n',
          PW_CHECK_NEW),
         ('    (pw if not saved_pw else region).focus_set()\n', '    pw.focus_set()\n'),
+        # 입력 중인 한글이 칸 글씨와 다른 크기로 뜨지 않게 (위젯과 같은 처리)
+        ('    root.mainloop()\n',
+         '    try:\n        import postit\n        postit.ime_bind(root)\n    except Exception:\n        pass\n    root.mainloop()\n'),
     ],
     # 키트 설정 창이 바로가기를 만들 때도 «업무위젯» 이름·새 아이콘을 쓰게 한다
     "widget/바로가기_설정.py": [

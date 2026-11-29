@@ -54,7 +54,7 @@ class _LOGFONTW(ctypes.Structure):
 def ime_font(w):
     """칸 w 의 글꼴·크기를 입력기 조합 창에 알린다. 성공하면 True (안 되는 PC에서는 조용히 넘어간다)"""
     try:
-        f = tkfont.Font(root=w, font=w.cget("font")).actual()
+        f = tkfont.Font(root=w, font=str(w.cget("font")) or "TkTextFont").actual()   # ttk 칸은 글꼴이 비어 있을 수 있다
         lf = _LOGFONTW()
         lf.lfHeight = -max(8, int(round(abs(int(f["size"])) * w.winfo_fpixels("1i") / 72.0))) if int(f["size"]) > 0 else int(f["size"])
         lf.lfWeight = 700 if f.get("weight") == "bold" else 400
@@ -75,6 +75,24 @@ def ime_font(w):
             imm.ImmReleaseContext(hwnd, himc)
     except Exception:
         return False
+
+
+def ime_bind(root):
+    """root 프로그램의 모든 글칸(신청 창·설정 창·메모)에서 조합 중인 글자를 칸 글씨 크기로 보여 준다."""
+    last = [None]
+
+    def apply(e, always):
+        try:
+            key = (str(e.widget), str(e.widget.cget("font")))
+        except Exception:
+            return
+        if always or last[0] != key:        # 글자를 칠 때는 칸이나 글씨가 바뀐 경우에만 다시 알린다
+            last[0] = key
+            ime_font(e.widget)
+
+    for cls in ("Entry", "Text", "Spinbox", "TEntry", "TCombobox"):
+        root.bind_class(cls, "<FocusIn>", lambda e: apply(e, True), add="+")
+        root.bind_class(cls, "<KeyPress>", lambda e: apply(e, False), add="+")
 
 
 # ── 둥근 모서리: 테두리 없는 창을 둥근 사각형 모양으로 오려 낸다 (윈도우 창 영역) ──

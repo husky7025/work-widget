@@ -686,6 +686,8 @@ class Widget:
     def __init__(self):
         st = K.load_state()
         self.root = tk.Tk()
+        if MEMO:
+            MEMO.ime_bind(self.root)                       # 신청 창 등 모든 글칸 — 입력 중인 한글이 크게 뜨지 않게
         self.root.title("업무 위젯")
         self.root.overrideredirect(True)
         self.notify_on = bool(st.get("notify_sanctn", True))      # 결재대기가 새로 오면 윈도우 알림
