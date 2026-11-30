@@ -2,7 +2,7 @@
 """DJE Talk(대전교육청 메신저) 로그인 — 실행 → [Login] → 인증서 비밀번호 → [확인].
 
 위젯의 «DJE 메신저» 메뉴가 돌린다. 인증서 암호는 업무위젯이 쓰는 같은 keyring 항목에서 읽는다 (코드·로그에는 남기지 않는다).
-로그인한 뒤에는 메신저 창을 모니터 오른쪽 위에 정렬한다.
+로그인한 뒤에는 메신저 창을 주 모니터 오른쪽 위에 정렬한다.
 창 안의 입력칸에 직접 값을 넣고(키보드 흉내 아님), 창 이름·칸·버튼이 모두 맞을 때만 입력한다. 로그인된 화면이면 아무것도 하지 않는다.
 --dry-run 은 창·칸만 확인하고 암호를 꺼내지도 않는다.
 """
@@ -356,7 +356,7 @@ SWP_MOVE_ONLY = 0x0001 | 0x0004 | 0x0010 | 0x4000   # 크기·앞뒤 순서·포
 
 
 def move_top_right(hwnd):
-    """창을 지금 있는 모니터의 작업 영역(작업표시줄 제외) 오른쪽 위에 붙인다.
+    """창을 주 모니터의 작업 영역(작업표시줄 제외) 오른쪽 위에 붙인다.
     이미 그 자리면 True, 옮기는 중이면 False, 손대지 않아야 하면(최대화·모니터를 못 읽음) None."""
     old_ctx = None
     try:        # 화면 배율이 100%가 아니어도 오차가 없도록 실제 픽셀 좌표로 계산한다
@@ -373,7 +373,7 @@ def move_top_right(hwnd):
             return False
         mi = MONITORINFO()
         mi.cbSize = ctypes.sizeof(mi)
-        if not user32.GetMonitorInfoW(user32.MonitorFromWindow(hwnd, 2), ctypes.byref(mi)):   # 2: 가장 가까운 모니터
+        if not user32.GetMonitorInfoW(user32.MonitorFromWindow(None, 1), ctypes.byref(mi)):   # 1: 주 모니터
             return None
         r = rect_of(hwnd)
         x, y = max(mi.rcWork.left, mi.rcWork.right - (r.right - r.left)), mi.rcWork.top
@@ -387,7 +387,7 @@ def move_top_right(hwnd):
 
 
 def align_main_window(timeout=15, settle=3):
-    """로그인한 본 화면을 모니터 오른쪽 위에 정렬한다. DJE Talk가 로그인 직후 창 크기·위치를 다시 잡을 수 있어,
+    """로그인한 본 화면을 주 모니터 오른쪽 위에 정렬한다. DJE Talk가 로그인 직후 창 크기·위치를 다시 잡을 수 있어,
     settle초 동안 제자리에 머무는 것까지 확인한다. 정렬에 실패해도 로그인 결과는 바꾸지 않는다."""
     try:
         deadline, since = time.time() + timeout, None
