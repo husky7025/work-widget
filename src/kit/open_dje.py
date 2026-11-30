@@ -2,6 +2,7 @@
 """DJE Talk(대전교육청 메신저) 로그인 — 실행 → [Login] → 인증서 비밀번호 → [확인].
 
 위젯의 «DJE 메신저» 메뉴가 돌린다. 인증서 암호는 업무위젯이 쓰는 같은 keyring 항목에서 읽는다 (코드·로그에는 남기지 않는다).
+로그인한 뒤에는 메신저 창을 모니터 오른쪽 위에 정렬한다.
 창 안의 입력칸에 직접 값을 넣고(키보드 흉내 아님), 창 이름·칸·버튼이 모두 맞을 때만 입력한다. 로그인된 화면이면 아무것도 하지 않는다.
 --dry-run 은 창·칸만 확인하고 암호를 꺼내지도 않는다.
 """
@@ -343,6 +344,71 @@ def process_running():
         return False
 
 
+class MONITORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+
+user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+user32.MonitorFromWindow.restype = wintypes.HANDLE
+user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(MONITORINFO)]
+user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+SWP_MOVE_ONLY = 0x0001 | 0x0004 | 0x0010 | 0x4000   # 크기·앞뒤 순서·포커스는 그대로, 창이 멈춰 있어도 기다리지 않음
+
+
+def move_top_right(hwnd):
+    """창을 지금 있는 모니터의 작업 영역(작업표시줄 제외) 오른쪽 위에 붙인다.
+    이미 그 자리면 True, 옮기는 중이면 False, 손대지 않아야 하면(최대화·모니터를 못 읽음) None."""
+    old_ctx = None
+    try:        # 화면 배율이 100%가 아니어도 오차가 없도록 실제 픽셀 좌표로 계산한다
+        user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+        user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        old_ctx = user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))   # 모니터별 DPI 인식
+    except (AttributeError, OSError):
+        old_ctx = None
+    try:
+        if user32.IsZoomed(hwnd):
+            return None
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, 4)       # SW_SHOWNOACTIVATE
+            return False
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(mi)
+        if not user32.GetMonitorInfoW(user32.MonitorFromWindow(hwnd, 2), ctypes.byref(mi)):   # 2: 가장 가까운 모니터
+            return None
+        r = rect_of(hwnd)
+        x, y = max(mi.rcWork.left, mi.rcWork.right - (r.right - r.left)), mi.rcWork.top
+        if (r.left, r.top) == (x, y):
+            return True
+        user32.SetWindowPos(hwnd, None, x, y, 0, 0, SWP_MOVE_ONLY)
+        return False
+    finally:
+        if old_ctx:
+            user32.SetThreadDpiAwarenessContext(old_ctx)
+
+
+def align_main_window(timeout=15, settle=3):
+    """로그인한 본 화면을 모니터 오른쪽 위에 정렬한다. DJE Talk가 로그인 직후 창 크기·위치를 다시 잡을 수 있어,
+    settle초 동안 제자리에 머무는 것까지 확인한다. 정렬에 실패해도 로그인 결과는 바꾸지 않는다."""
+    try:
+        deadline, since = time.time() + timeout, None
+        while time.time() < deadline:
+            m = find_main(include_hidden=True)
+            state = move_top_right(m) if m and on_main_screen(m) else False
+            if state is None:
+                break
+            if state:
+                since = since or time.time()
+                if time.time() - since >= settle:
+                    return True
+            else:
+                since = None
+            time.sleep(0.3)
+        print("DIAG 창 정렬 못 함")
+    except Exception as e:
+        print("DIAG 창 정렬 오류 " + type(e).__name__)
+    return False
+
+
 def start_and_open_cert_dialog():
     """DJE Talk 실행(꺼져 있으면) → 로그인 화면 → [Login] 클릭 → 인증서 창을 돌려준다."""
     dlg = find_dialog()
@@ -435,6 +501,7 @@ def main():
         return 10
     if dlg == "LOGGED_IN":
         print("✅ DJE 메신저에 로그인했습니다 (이미 로그인돼 있었어요)")
+        align_main_window()
         return 0
     time.sleep(0.7)  # 창이 다 그려질 때까지
 
@@ -475,6 +542,7 @@ def main():
         m = find_main(include_hidden=True)
         if find_dialog() is None and m and not on_login_screen(m):
             print("✅ DJE 메신저에 로그인했습니다")
+            align_main_window()
             return 0
     print("❌ 비밀번호는 넣었지만 로그인이 끝났는지 확인하지 못했습니다. DJE Talk 창을 확인하세요.")
     return 5
