@@ -53,6 +53,7 @@ except Exception:
     AI = None
 try:
     import postit as MEMO
+    MEMO.log = K.log_line                # 알림 창 자리를 바로잡으면 widget.log 에 남긴다
 except Exception:
     MEMO = None
 UPDATE_HOUR = 12                        # 새 버전 확인: 위젯을 켤 때(2분쯤 뒤) 한 번 + 매일 정오에 한 번 (정오에 꺼져 있었으면 켤 때 확인으로 대신)

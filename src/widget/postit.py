@@ -461,6 +461,16 @@ class MemoStrip(tk.Frame):
 # ── 둥근 카드 창: 알림·확인·작은 입력 창의 공통 틀 (윈도우 풍선 알림은 앱 이름이 Python 으로 나와서 쓰지 않는다) ──
 NEUTRAL = {"name": "기본", "bg": "#f6f6f6", "head": "#e6e6e6", "edge": "#cfcfcf", "field": "#ffffff"}
 _LIVE_NOTICES = []
+PLACE_CHECKS = (80, 300, 800, 2000, 5000)   # 카드 창을 띄운 뒤 몇 ms 에 자리를 다시 확인할지
+log = None                                  # 위젯이 기록 함수를 넣어 준다
+
+
+def _log(text):
+    if log is not None:
+        try:
+            log(text)
+        except Exception:
+            pass
 
 
 def card_window(master, px, font, title, p=None, warn=False):
@@ -483,6 +493,7 @@ def card_window(master, px, font, title, p=None, warn=False):
     pos = {}
 
     def start(e):
+        d._dragged = True                            # 손으로 옮긴 창은 제자리로 되돌리지 않는다
         pos["d"] = (e.x_root - d.winfo_x(), e.y_root - d.winfo_y())
 
     def move(e):
@@ -504,11 +515,68 @@ def card_show(d, px, at=None, y_div=2, off=0, min_w=0):
         x, y = at
     else:                                            # 가운데: 위젯이 있는 모니터의 가운데
         l, t, r, bt = screen_area(d.master)
+        if r - l < w or bt - t < h:                  # 화면 크기를 엉뚱하게 알려 줄 때 (모니터가 바뀌는 중 등) → 주 화면 기준
+            _log("업무위젯 알림 창: 화면 영역이 이상함 %r — 주 화면 가운데로" % ((l, t, r, bt),))
+            l, t, r, bt = 0, 0, d.winfo_screenwidth(), d.winfo_screenheight()
         x, y = l + (r - l - w) // 2 + off, t + (bt - t - h) // y_div + off
     x, y = max(l, min(int(x), r - w)), max(t, min(int(y), bt - h - px(40) if at else bt - h))
-    d.geometry(("%dx%d+%d+%d" % (w, h, x, y)) if min_w else ("+%d+%d" % (x, y)))
+    geo = ("%dx%d+%d+%d" % (w, h, x, y)) if min_w else ("+%d+%d" % (x, y))
+    d.geometry(geo)
+    d.update_idletasks()                             # 자리를 먼저 확정한 뒤에 모서리를 입힌다
     make_round(d, px(12))
     d.lift()
+    keep_place(d, x, y, geo)
+
+
+def window_xy(win):
+    """창이 화면에서 실제로 놓인 왼쪽 위 좌표 (x, y). 못 구하면 None."""
+    try:
+        u = ctypes.windll.user32
+        u.GetAncestor.restype = ctypes.c_void_p
+        u.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        u.GetWindowRect.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        hwnd = u.GetAncestor(win.winfo_id(), 2)
+        r = (ctypes.c_long * 4)()
+        if hwnd and u.GetWindowRect(hwnd, r):
+            return r[0], r[1]
+    except Exception:
+        pass
+    return None
+
+
+def force_xy(win, x, y):
+    """윈도우에 직접 부탁해 창을 옮긴다 (크기·앞뒤 순서·초점은 그대로)."""
+    try:
+        u = ctypes.windll.user32
+        u.GetAncestor.restype = ctypes.c_void_p
+        u.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        u.SetWindowPos.argtypes = [ctypes.c_void_p, ctypes.c_void_p] + [ctypes.c_int] * 4 + [ctypes.c_uint]
+        hwnd = u.GetAncestor(win.winfo_id(), 2)
+        if hwnd:
+            u.SetWindowPos(hwnd, None, x, y, 0, 0, 0x0001 | 0x0004 | 0x0010)   # NOSIZE · NOZORDER · NOACTIVATE
+    except Exception:
+        pass
+
+
+def keep_place(d, x, y, geo):
+    """띄운 카드 창이 정한 자리에 있는지 잠깐 동안 다시 보고, 벗어났으면(왼쪽 위로 튀는 일) 되돌리고 기록한다."""
+    def check(ms):
+        try:
+            if not d.winfo_exists() or getattr(d, "_dragged", False):
+                return
+            now = window_xy(d)
+            if now is None or (abs(now[0] - x) <= 2 and abs(now[1] - y) <= 2):
+                return
+            _log("업무위젯 알림 창 위치 바로잡음 %dms: %r → %r" % (ms, now, (x, y)))
+            d.geometry(geo)
+            d.update_idletasks()
+            if window_xy(d) != (x, y):
+                force_xy(d, x, y)
+        except Exception as e:
+            _log("업무위젯 알림 창 위치 확인 오류 %r" % e)
+
+    for ms in PLACE_CHECKS:                          # 창이 먼저 닫혀도 안전하도록 바탕 창의 시계에 건다
+        d.master.after(ms, check, ms)
 
 
 def notice_popup(master, px, font, title, sub="", body=(), p=None, warn=False):
