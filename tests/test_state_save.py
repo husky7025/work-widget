@@ -146,6 +146,35 @@ class InWidget(unittest.TestCase):
         self.addCleanup(harness.close, w)
         w.root.update_idletasks()
 
+    # ── 꼭 필요하지 않은 저장은 실패해도 하던 일을 잇는다 ──
+    def locked_save(self, W):
+        W.K.LOG.unlink(missing_ok=True)
+        return mock.patch.object(W.K, "save_state", side_effect=PermissionError(13, "비밀 일정"))
+
+    def assert_logged_type_only(self, W):
+        log = W.K.LOG.read_text(encoding="utf-8")
+        self.assertIn("PermissionError", log)
+        self.assertNotIn("비밀 일정", log)
+
+    def test_widget_starts_when_first_save_fails(self):
+        W = harness.load()
+        with self.locked_save(W) as save:
+            _, w = harness.make(OLD)                       # fill_added 가 없어 켤 때 저장한다
+            self.addCleanup(harness.close, w)
+        self.assertIn("fill_added", save.call_args_list[0].kwargs)
+        self.assert_logged_type_only(W)
+
+    def test_update_applies_when_checked_time_save_fails(self):
+        W, w = harness.make(OLD)
+        self.addCleanup(harness.close, w)
+        newer = {"version": "999.0"}
+        with mock.patch.object(w, "apply_update") as apply, mock.patch.object(w, "upd_popup"), \
+                self.locked_save(W) as save:
+            w.got_update(newer, "", False)
+        self.assertIn("update_checked", save.call_args.kwargs)
+        apply.assert_called_once_with(newer, False)
+        self.assert_logged_type_only(W)
+
 
 if __name__ == "__main__":
     unittest.main()

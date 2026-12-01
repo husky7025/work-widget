@@ -817,7 +817,10 @@ class Widget:
                 if any(x.get("job") == job for x in nl) or len(nl) >= SUB_MAX:
                     continue
                 nl.append({"name": name, "text": text, "job": job})     # 선생님이 둔 «화면 열기» 칸들 뒤에 모아 붙인다
-            K.save_state(submenus=self.submenus, fill_added=added)
+            try:
+                K.save_state(submenus=self.submenus, fill_added=added)
+            except Exception as e:                          # 저장을 못 해도 위젯은 떠야 한다 (다음에 켤 때 다시 넣는다)
+                K.log_line("업무위젯 펼침 칸 저장 오류 %s" % type(e).__name__)
         self.sub_idle = 0
         self.picker = None
         buttons = BUTTONS if is_daejeon() else [b if b[0] != "dje" else BUTTON_NOT_DJE for b in BUTTONS]
@@ -2719,7 +2722,10 @@ class Widget:
                 self.upd_popup("⚠ 업데이트 확인 실패", "인터넷 연결을 확인해 주세요", "#c82014", 5000)
             return
         self.upd_start_pending = False
-        K.save_state(update_checked=datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+        try:
+            K.save_state(update_checked=datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+        except Exception as e:                              # 확인한 시각을 못 적어도 업데이트는 이어서 한다
+            K.log_line("업무위젯 업데이트 확인 시각 저장 오류 %s" % type(e).__name__)
         if not m:
             if manual:
                 self.upd_popup("✅ 최신 버전", "지금 v%s 를 쓰고 있어요" % UPD.local_version(KIT), "#00754A", 3000)
