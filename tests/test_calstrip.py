@@ -13,7 +13,7 @@ px = lambda n: n
 
 class Pure(unittest.TestCase):
     def test_weeks_and_height(self):
-        for first, n, h in ((date(2026, 2, 1), 4, 140), (date(2026, 12, 1), 5, 164), (date(2026, 8, 1), 6, 188)):
+        for first, n, h in ((date(2026, 2, 1), 4, 166), (date(2026, 12, 1), 5, 196), (date(2026, 8, 1), 6, 226)):
             w = C.month_weeks(first)
             self.assertEqual((len(w), C.cal_height(len(w), px)), (n, h))
         self.assertEqual(C.month_weeks(date(2026, 12, 1))[0][:3], [None, None, date(2026, 12, 1)])
@@ -101,9 +101,9 @@ class Drawing(StripBase):
         self.assertEqual(self.dots(), ["2026-12-05", "2026-12-09"])      # 단독 일정이 있으면 점은 남는다
 
     def test_navigation_resizes_only_when_weeks_change(self):
-        self.assertEqual(self.cal.need_height(), 164)
+        self.assertEqual(self.cal.need_height(), 196)
         self.cal.go(1)                                                     # 2027-01 은 6주
-        self.assertEqual((self.cal.month, self.cal.need_height(), len(self.resized)), (date(2027, 1, 1), 188, 1))
+        self.assertEqual((self.cal.month, self.cal.need_height(), len(self.resized)), (date(2027, 1, 1), 226, 1))
         self.cal.go_today()
         self.assertEqual((self.cal.month, len(self.resized)), (date(2026, 12, 1), 2))
         self.cal.show_month(date(2026, 9, 1))                              # 5주 → 5주
@@ -145,18 +145,18 @@ class Input(StripBase):
 
     def test_day_click_opens_that_day_only(self):
         picked = []
-        self.cal.open_day = lambda day, at=None: picked.append(day)
+        self.cal.open_day = lambda day, at=None, beside=None: picked.append(day)
         self.click(*self.cal.cell_center(date(2026, 12, 15)))
         self.click(10, C.HEAD_H + C.DOW_H + 5)                             # 12월 첫 주의 빈 칸
         self.click(200, C.HEAD_H + 5)                                      # 요일 줄
         self.assertEqual(picked, [date(2026, 12, 15)])
 
-    def test_day_click_passes_spot_just_below(self):
+    def test_day_click_passes_spot_beside_the_click(self):
         spots = []
-        self.cal.open_day = lambda day, at=None: spots.append(at)
+        self.cal.open_day = lambda day, at=None, beside=None: spots.append(at)
         x, y = self.cal.cell_center(date(2026, 12, 15))
         self.cal.canvas.event_generate("<Button-1>", x=x, y=y, rootx=500, rooty=300)
-        self.assertEqual(spots, [(500, 312)])
+        self.assertEqual(spots, [(500, 288)])
 
     def test_wheel_moves_month(self):
         self.cal.canvas.event_generate("<MouseWheel>", delta=-120)
@@ -170,9 +170,9 @@ class Input(StripBase):
         self.cal = C.CalStrip(self.root, "#f2f0eb", px, lambda s, b=False: ("Malgun Gothic", s), 400, [],
                               self.save, lambda: self.memos, self.opened.append,
                               lambda: seen.append(int(self.cal.canvas.cget("height"))), today=self.TODAY)
-        self.assertEqual((int(self.cal.canvas.cget("height")), seen), (164, []))     # 만들 때는 부르지 않는다
+        self.assertEqual((int(self.cal.canvas.cget("height")), seen), (196, []))     # 만들 때는 부르지 않는다
         self.cal.go(1)
-        self.assertEqual(seen, [188])
+        self.assertEqual(seen, [226])
 
 
 class Events(StripBase):
@@ -287,7 +287,7 @@ class Popup(StripBase):
         self.cal.open_day(self.D)
         self.assertEqual(self.cal.popup.day, self.D)
         self.assertIn("12/5(토)", [l.cget("text").split()[-1] for l in self.labels()])
-        self.assertEqual(self.rows(), ["✕", "· 학부모 상담", "⏰ 15:30 메모 «성적 입력»"])
+        self.assertEqual(self.rows(), ["✕", "●", "학부모 상담", "⏰ 15:30 메모 «성적 입력»"])
         self.assertEqual(self.msg(), self.HINT_TEXT)
 
     def test_past_day_can_be_edited(self):
@@ -301,7 +301,7 @@ class Popup(StripBase):
         self.memos = [{"id": "m1", "title": "x", "alarm": "2026-12-05T09:00"}]
         self.cal.open_day(self.D)
         find = lambda start: next(l for l in self.labels(self.cal.popup.box) if l.cget("text").startswith(start))
-        self.press(find("· "))
+        self.press(find("상담"))
         self.assertEqual(self.cal.popup.entry.get(), "상담")
         asked = []
         self.cal.confirm = lambda parent, message: asked.append((parent, message)) or False
@@ -321,7 +321,7 @@ class Popup(StripBase):
         self.cal.begin_edit(ids[0])
         self.type("")
         self.cal.submit()
-        self.assertEqual((len(self.saved), self.msg()), (1, self.HINT_TEXT))
+        self.assertEqual((len(self.saved), self.msg()), (1, "글이나 색을 바꾸고 Enter"))
         self.type("새 글")                                          # 지우고 다시 적어도 고치는 중
         self.cal.submit()
         self.assertEqual([e["text"] for e in self.cal.events], ["새 글"])
@@ -345,7 +345,7 @@ class Popup(StripBase):
         self.save_fails = True
         self.cal.submit()
         self.assertEqual((self.cal.popup.entry.get(), self.msg()), ("바꾼 글", self.SAVE_FAIL))
-        self.assertEqual(([e["text"] for e in self.cal.events], self.rows()), (["상담"], ["✕", "· 상담"]))
+        self.assertEqual(([e["text"] for e in self.cal.events], self.rows()), (["상담"], ["✕", "●", "상담"]))
         self.save_fails = False
         self.cal.submit()                                            # 다시 Enter → 새 일정이 아니라 고치기
         self.assertEqual(([e["text"] for e in self.cal.events], self.msg()), (["바꾼 글"], self.HINT_TEXT))
@@ -358,7 +358,7 @@ class Popup(StripBase):
         self.save_fails = True
         self.cal.ask_delete(ids[0])
         self.assertEqual((self.cal.popup.entry.get(), self.dots(), self.rows()),
-                         ("적던 글", ["2026-12-05"], ["✕", "· 상담"]))
+                         ("적던 글", ["2026-12-05"], ["✕", "●", "상담"]))
         self.assertIn("저장하지 못했", self.msg())
         self.assertNotEqual(self.msg(), self.FULL)
         self.save_fails = False
@@ -619,6 +619,124 @@ class Popup(StripBase):
         self.addCleanup(setattr, C, "ask_yesno", real)
         self.assertTrue(self.cal.confirm(self.root, "지울까요?"))
         self.assertEqual(seen, [(self.root, "지울까요?")])
+
+
+class Toggle(StripBase):
+    D = date(2026, 12, 15)
+
+    def setUp(self):
+        super().setUp()
+        self.cal.canvas.winfo_id()
+
+    def click(self, day):
+        x, y = self.cal.cell_center(day)
+        self.cal.canvas.event_generate("<Button-1>", x=x, y=y, rootx=500, rooty=300)
+
+    def test_same_day_click_closes_and_reopens(self):
+        self.cal.add_event(self.D, "상담")
+        self.click(self.D)
+        self.assertEqual(self.cal.popup.day, self.D)
+        first = self.cal.popup
+        self.click(self.D)
+        self.assertIsNone(self.cal.popup)
+        self.assertFalse(first.winfo_exists())
+        self.click(self.D)
+        self.assertEqual(self.cal.popup.day, self.D)
+
+    def test_other_day_click_switches(self):
+        self.click(self.D)
+        self.click(date(2026, 12, 16))
+        self.assertEqual(self.cal.popup.day, date(2026, 12, 16))
+
+    def test_click_after_closing_by_button_reopens(self):
+        self.click(self.D)
+        self.cal.popup.destroy()                                      # 머리줄 ✕
+        self.click(self.D)
+        self.assertEqual(self.cal.popup.day, self.D)
+
+    def test_popup_opens_beside_the_widget_not_over_it(self):
+        left, top, right, _ = P.screen_area(self.root)
+        for wx, side in ((right - 420, "left"), (left + 5, "right")):
+            self.cal.close_popup()
+            self.cal.open_day(self.D, at=(wx + 100, top + 100), beside=(wx, wx + 400))
+            d = self.cal.popup
+            d.update_idletasks()
+            if side == "left":
+                self.assertLessEqual(d.winfo_x() + d.winfo_reqwidth(), wx)
+            else:
+                self.assertGreaterEqual(d.winfo_x(), wx + 400)
+
+
+class Importance(StripBase):
+    D = date(2026, 12, 5)
+
+    def fill(self, day):
+        c = self.cal.canvas
+        return c.itemcget(c.find_withtag("dot-" + day.isoformat())[0], "fill")
+
+    def type(self, text):
+        e = self.cal.popup.entry
+        e.delete(0, "end")
+        e.insert(0, text)
+
+    def test_color_is_stored_and_defaults_to_green(self):
+        self.assertEqual(C.new_event(self.D, "a")["color"], "green")
+        self.assertEqual(C.new_event(self.D, "a", "red")["color"], "red")
+        self.assertEqual(C.new_event(self.D, "a", "보라")["color"], "green")
+
+    def test_old_and_broken_colors_draw_green(self):
+        self.cal = self.make([{"id": "a", "date": "2026-12-05", "text": "옛 일정"},
+                              {"id": "b", "date": "2026-12-06", "text": "x", "color": 7},
+                              {"id": "c", "date": "2026-12-07", "text": "x", "color": ["red"]}])
+        for d in (5, 6, 7):
+            self.assertEqual(self.fill(date(2026, 12, d)), C.GREEN)
+
+    def test_dot_shows_the_most_important_color(self):
+        self.memos = [{"id": "m", "title": "x", "alarm": "2026-12-05T09:00"}]
+        self.cal.redraw()
+        self.assertEqual(self.fill(self.D), C.GREEN)
+        self.cal.add_event(self.D, "중간", "orange")
+        self.assertEqual(self.fill(self.D), C.ORANGE)
+        self.cal.add_event(self.D, "높음", "red")
+        self.cal.add_event(self.D, "보통")
+        self.assertEqual(self.fill(self.D), C.SUN)
+        red = next(e["id"] for e in self.cal.events if e["color"] == "red")
+        self.cal.remove_event(red)
+        self.assertEqual(self.fill(self.D), C.ORANGE)
+
+    def test_pick_color_then_enter(self):
+        self.cal.open_day(self.D)
+        self.assertEqual(self.cal.popup.color, "green")
+        self.type("마감")
+        chip = self.cal.popup.chips["red"]
+        chip.winfo_id()
+        chip.event_generate("<Button-1>")
+        self.assertEqual((self.cal.popup.color, self.cal.popup.entry.get()), ("red", "마감"))
+        self.cal.submit()
+        self.assertEqual(self.cal.events[0]["color"], "red")
+        self.assertEqual(self.cal.popup.color, "green")               # 다음 일정은 다시 보통
+        bullet = next(w for w in self.cal.popup.box.winfo_children()[0].winfo_children() if w.cget("text") == "●")
+        self.assertEqual(bullet.cget("fg"), C.SUN)
+
+    def test_edit_loads_and_changes_color(self):
+        self.cal.add_event(self.D, "마감", "orange")
+        eid = self.cal.events[0]["id"]
+        self.cal.open_day(self.D)
+        self.cal.begin_edit(eid)
+        self.assertEqual(self.cal.popup.color, "orange")
+        self.cal.pick_color("red")
+        self.cal.submit()
+        self.assertEqual([(e["id"], e["text"], e["color"]) for e in self.cal.events], [(eid, "마감", "red")])
+        self.assertTrue(self.cal.edit_event(eid, "마감 2"))            # 색을 안 주면 그대로
+        self.assertEqual(self.cal.events[0]["color"], "red")
+
+    def test_failed_save_keeps_picked_color(self):
+        self.cal.open_day(self.D)
+        self.cal.pick_color("red")
+        self.save_fails = True
+        self.type("마감")
+        self.cal.submit()
+        self.assertEqual((self.cal.popup.color, self.cal.popup.entry.get(), self.cal.events), ("red", "마감", []))
 
 
 if __name__ == "__main__":
