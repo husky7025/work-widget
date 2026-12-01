@@ -482,7 +482,7 @@ class Popup(StripBase):
             self.cal.submit()
             y = self.settle(d, y, bottom)
         self.assertLess(y, start)                                     # 실제로 넘칠 만큼 자랐다
-        self.wait(400)                                                # keep_place 가 처음 자리로 되돌리지 않는다
+        self.wait(700)                       # 밀린 이벤트와 다시 확인(~500ms)이 끝난 뒤. keep_place 도 되돌리지 않는다
         self.assertEqual(d.winfo_y(), y)
         self.assertAlmostEqual(P.window_xy(d)[1], y, delta=2)         # 윈도우가 알려 주는 실제 자리
         self.cal.confirm = lambda *a: True
@@ -520,6 +520,84 @@ class Popup(StripBase):
         self.assertLessEqual(y + d.winfo_reqheight(), bottom)
         self.assertEqual(d.winfo_y(), y)
         self.assertFalse(getattr(d, "_dragged", False))               # 자리 확인(keep_place)은 계속 일한다
+        self.assertEqual(d.rechecks, [])
+
+    def test_full_day_opens_inside_work_area(self):
+        for i in range(C.DAY_MAX):
+            self.cal.add_event(self.D, str(i))
+        d, bottom = self.open_at(20)
+        self.wait(400)
+        self.assertLessEqual(d.winfo_y() + d.winfo_reqheight(), bottom)
+        self.assertLessEqual(P.window_xy(d)[1] + d.winfo_height(), bottom)
+        self.assertFalse(getattr(d, "_dragged", False))               # 처음 자리는 keep_place 가 계속 지킨다
+
+    def test_long_rows_do_not_widen_popup(self):
+        right = P.screen_area(self.root)[2]
+        self.cal.open_day(self.D, at=(right - 5, 100))
+        d = self.cal.popup
+        d.update_idletasks()
+        x, w = d.winfo_x(), d.winfo_reqwidth()
+        self.assertLessEqual(x + w, P.virtual_area(d)[2])
+        self.memos = [{"id": "m", "title": "아주긴메모이름" * 5, "alarm": "2026-12-05T09:00"}]
+        self.assertTrue(self.cal.add_event(self.D, "가나다라마바사아자차카타파하" * 4))
+        self.assertTrue(self.cal.add_event(self.D, "W" * C.TEXT_MAX))
+        self.save_fails = True
+        self.type("실패할 글")
+        self.cal.submit()
+        d.update_idletasks()
+        self.assertEqual((d.winfo_x(), d.winfo_reqwidth(), d.winfo_width()), (x, w, w))
+        for lb in self.labels():                                      # ✕ 와 글이 창 밖으로 잘리지 않는다
+            self.assertLessEqual(lb.winfo_rootx() + lb.winfo_reqwidth(), x + w, lb.cget("text"))
+            self.assertGreaterEqual(lb.winfo_width(), lb.winfo_reqwidth(), lb.cget("text"))
+
+    def grown_popup(self):
+        """아래 끝 근처에서 열고 가득 채워 위로 올라간 창 → (창, 올라간 y, 처음 y)"""
+        d, _ = self.open_at(150)
+        start = d.winfo_y()
+        for i in range(C.DAY_MAX):
+            self.cal.add_event(self.D, str(i))
+        d.update_idletasks()
+        self.assertLess(d.winfo_y(), start)
+        return d, d.winfo_y(), start
+
+    def pending(self):
+        return set(self.root.tk.splitlist(self.root.tk.call("after", "info")))
+
+    def test_recheck_undoes_a_late_slip(self):
+        d, y, start = self.grown_popup()
+        self.assertEqual(len(d.rechecks), len(C.RECHECK_MS))         # 거듭 옮겨도 예약은 쌓이지 않는다
+        d.geometry("+%d+%d" % (d.winfo_x(), start))                   # 밀린 이벤트 때문에 옛 자리로 미끄러진 상황
+        self.wait(700)
+        self.assertEqual(d.winfo_y(), y)
+        self.assertAlmostEqual(P.window_xy(d)[1], y, delta=2)
+
+    def test_recheck_leaves_hand_moved_popup(self):
+        d, y, _ = self.grown_popup()
+        title = next(l for l in self.labels() if l.cget("text").endswith("12/5(토)"))
+        x = d.winfo_x()
+        title.event_generate("<ButtonPress-1>", rootx=x + 20, rooty=y + 10)
+        title.event_generate("<Motion>", state=256, rootx=x + 20, rooty=y + 90)      # 머리줄을 끌어 80 아래로
+        d.update_idletasks()
+        self.assertEqual(d.winfo_y(), y + 80)
+        self.wait(700)
+        self.assertEqual(d.winfo_y(), y + 80)
+        self.assertTrue(self.cal.add_event(date(2026, 12, 6), "다른 날"))            # 다시 그리면 다시 화면 안으로
+        d.update_idletasks()
+        self.assertEqual(d.winfo_y(), y)
+        d.geometry("+%d+%d" % (x, y + 80))
+        self.wait(700)                                                # 새로 옮긴 뒤의 확인은 다시 일한다
+        self.assertEqual(d.winfo_y(), y)
+
+    def test_closing_cancels_rechecks(self):
+        for close in (lambda d: self.cal.close_popup(),
+                      lambda d: self.press(next(l for l in self.labels() if l.cget("text") == "✕" and l.master.master.master is d))):
+            self.cal.events = []
+            d, _, _ = self.grown_popup()
+            jobs = set(d.rechecks)
+            self.assertTrue(jobs and jobs <= self.pending())
+            close(d)
+            self.assertIsNone(self.cal.popup)
+            self.assertFalse(jobs & self.pending())
 
     def test_taller_than_screen_keeps_entry_visible(self):
         d, _ = self.open_at(150)

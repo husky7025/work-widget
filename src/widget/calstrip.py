@@ -17,6 +17,7 @@ TEXT_MAX = 60          # 일정 한 건의 글자 수
 DAY_MAX = 10           # 하루에 일정 몇 건까지
 FIRST_MONTH, LAST_MONTH = date(1900, 1, 1), date(2100, 12, 1)
 SIDE, ARROW_W = 4, 32  # 날짜 칸 좌우 여백 · ◀ ▶ 를 누를 수 있는 너비
+RECHECK_MS = (50, 200, 500)     # 날짜 창을 올린 뒤 몇 ms 에 자리를 다시 확인할지
 
 CARD, EDGE = "#ffffff", "#e4e0d8"                                # 위젯 타일과 같은 바탕·테두리
 SUN, SAT, DAY, GREEN = "#c82014", "#1f5fbf", "#212121", "#00754A"
@@ -261,6 +262,9 @@ class CalStrip(tk.Frame):
         else:
             self.close_popup()
             d = self._make_popup(day)
+            if at:                                         # card_show 는 모든 모니터를 합친 아래 끝만 보므로 작업 영역은 여기서 맞춘다
+                d.update_idletasks()
+                at = (at[0], min(at[1], screen_area(self)[3] - d.winfo_reqheight()))
             card_show(d, self.px, at=at)
         d.focus_force()
         d.entry.focus_set()
@@ -270,11 +274,16 @@ class CalStrip(tk.Frame):
         # 위젯 창의 직속 창이어야 떠 있는 동안 위젯이 자동으로 접히지 않는다
         d, inner = card_window(self.winfo_toplevel(), px, self.font, date_label(day), NEUTRAL)
         d.day, d.editing = day, None                       # editing: 고치는 중인 일정 id
+        d.by_hand, d.rechecks = False, []                  # 손으로 끌었는지 · 올린 뒤 자리 확인 예약
+        head = inner.winfo_children()[0]                   # card_window 의 머리줄 (이때는 머리줄만 있다)
+        for w in (head, head.winfo_children()[0]):         # 머리줄과 제목을 잡으면 손으로 옮기는 것 (✕ 는 뺀다)
+            w.bind("<ButtonPress-1>", lambda e: setattr(d, "by_hand", True), add="+")
         d.box = tk.Frame(inner, bg=bg)                     # 일정·메모 줄이 들어가는 자리
         d.box.pack(fill="x", padx=px(10), pady=(px(6), 0))
         d.entry = tk.Entry(inner, font=self.font(10), width=28)
         d.entry.pack(fill="x", padx=px(10), pady=(px(6), 0))
-        d.msg = tk.Label(inner, bg=bg, font=self.font(8), wraplength=px(230), justify="left")
+        d.wrap = d.entry.winfo_reqwidth() - px(10)         # 줄과 안내 글은 입력 칸 너비 안에서 접어 창 너비를 지킨다
+        d.msg = tk.Label(inner, bg=bg, font=self.font(8), wraplength=d.wrap, justify="left")
         d.msg.pack(anchor="w", padx=px(10), pady=(px(2), px(8)))
         d.entry.bind("<Button-1>", lambda e: (d.focus_force(), d.entry.focus_set()), add="+")   # 테두리 없는 창: 누를 때 키보드를 가져온다
         d.entry.bind("<Return>", lambda e: self.submit())
@@ -292,25 +301,28 @@ class CalStrip(tk.Frame):
             w.destroy()
         d.box.configure(height=1)                          # 줄이 하나도 없으면 Tk 가 높이를 스스로 줄이지 않는다
 
-        def line(master, text, click, side="top", fg=INK):
+        def line(master, text, click, side="top", fg=INK, wrap=d.wrap):
             lb = tk.Label(master, text=text, bg=bg, fg=fg, font=self.font(9), cursor="hand2", justify="left",
-                          anchor="nw", wraplength=px(210), pady=px(1))
+                          anchor="nw", wraplength=wrap, pady=px(1))
             lb.pack(side=side, fill="x", anchor="n", expand=side == "left")
             lb.bind("<Button-1>", lambda e: click())
+            return lb
 
         for ev in events_on(self.events, d.day):
             row = tk.Frame(d.box, bg=bg)
             row.pack(fill="x")
             # ✕ 를 먼저 붙여야 긴 글에 밀리지 않는다
-            line(row, "✕", lambda k=ev["id"]: self.ask_delete(k), side="right", fg="#5c5c5c")
-            line(row, "· " + ev["text"], lambda k=ev["id"]: self.begin_edit(k), side="left")
+            x = line(row, "✕", lambda k=ev["id"]: self.ask_delete(k), side="right", fg="#5c5c5c")
+            line(row, "· " + ev["text"], lambda k=ev["id"]: self.begin_edit(k), side="left",
+                 wrap=d.wrap - x.winfo_reqwidth())
         for mid, at, name in memo_marks(self._memos()).get(d.day, []):
             line(d.box, "⏰ %s 메모 «%s»" % (at, name), lambda k=mid: self.pick_memo(k))
 
-    def _keep_on_screen(self):
-        """창이 자라 모니터 작업 영역 아래로 넘치면 넘친 만큼만 올린다. 화면보다 큰 창도 아래(입력 칸)가 보이게."""
+    def _keep_on_screen(self, again=False):
+        """창이 자라 모니터 작업 영역 아래로 넘치면 넘친 만큼만 올린다. 화면보다 큰 창도 아래(입력 칸)가 보이게.
+        올린 뒤에는 밀린 창 신호 때문에 옛 자리로 미끄러지는 일이 있어 잠깐 동안 다시 본다(again). 손으로 끈 창은 다시 보지 않는다."""
         d = self.popup
-        if d is None or not d.winfo_ismapped():            # 처음 띄울 때의 자리는 card_show 가 정한다
+        if d is None or not d.winfo_ismapped() or (again and d.by_hand):   # 처음 띄울 때의 자리는 card_show 가 정한다
             return
         d.update_idletasks()
         y = d.winfo_y()
@@ -319,14 +331,25 @@ class CalStrip(tk.Frame):
             d._dragged = True                              # 손으로 옮긴 창처럼: keep_place 가 처음 자리로 되돌리지 않는다
             d.geometry("+%d+%d" % (d.winfo_x(), top_y))
             d.update_idletasks()
+            if not again:
+                self._cancel_rechecks(d)
+                d.by_hand = False
+                d.rechecks = [self.after(ms, self._keep_on_screen, True) for ms in RECHECK_MS]
+
+    def _cancel_rechecks(self, d):
+        for job in d.rechecks:
+            self.after_cancel(job)
+        d.rechecks = []
 
     def _popup_gone(self, widget):
-        if widget is self.popup:
+        if widget is self.popup:                           # 머리줄 ✕ 로 닫힌 경우
+            self._cancel_rechecks(widget)
             self.popup = None
 
     def close_popup(self):
         d, self.popup = self.popup, None
         if d is not None:
+            self._cancel_rechecks(d)
             d.destroy()
 
     def _say(self, error=None):
