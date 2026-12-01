@@ -1,0 +1,42 @@
+import importlib.machinery, importlib.util, json, os, shutil, sys, tempfile, zipfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+_mod = None
+
+
+def load():
+    global _mod
+    if _mod is None:
+        tmp = Path(tempfile.mkdtemp(prefix="ww-test-"))
+        os.environ["LOCALAPPDATA"] = str(tmp / "appdata")
+        wdir = tmp / "kit" / "widget"
+        shutil.copytree(REPO / "src" / "widget", wdir, ignore=shutil.ignore_patterns("__pycache__"))
+        with zipfile.ZipFile(next(REPO.glob("vendor/kit-6aa5*.zip"))) as z:
+            name = next(n for n in z.namelist() if n.endswith("/widget/바로가기위젯.pyw"))
+            (wdir / "바로가기위젯_원본.pyw").write_bytes(z.read(name))
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, str(wdir))
+        for m in ("postit", "calstrip", "ai_usage"):
+            sys.modules.pop(m, None)
+        loader = importlib.machinery.SourceFileLoader("ww_test", str(wdir / "바로가기위젯.pyw"))
+        _mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("ww_test", loader))
+        loader.exec_module(_mod)
+        assert str(_mod.K.STATE).startswith(str(tmp)), _mod.K.STATE
+    return _mod
+
+
+def make(state=None):
+    W = load()
+    W.K.BASE.mkdir(parents=True, exist_ok=True)
+    W.K.STATE.write_text(json.dumps(state or {}, ensure_ascii=False), encoding="utf-8")
+    w = W.Widget()
+    w.root.update_idletasks()
+    return W, w
+
+
+def close(w):
+    """창을 닫기 전에 예약된 after 를 모두 끈다 — 남겨 두면 다음 시험의 update() 가 없어진 명령을 불러 오류 글을 찍는다."""
+    for job in w.root.tk.splitlist(w.root.tk.call("after", "info")):
+        w.root.tk.call("after", "cancel", job)     # after_cancel 은 명령을 먼저 지워 destroy 가 실패한다
+    w.root.destroy()

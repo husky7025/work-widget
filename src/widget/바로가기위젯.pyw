@@ -56,6 +56,10 @@ try:
     MEMO.log = K.log_line                # 알림 창 자리를 바로잡으면 widget.log 에 남긴다
 except Exception:
     MEMO = None
+try:                                         # 제목 줄 아래 달력 (calstrip.py · postit.py 를 쓴다) — 없거나 고장 나도 위젯은 달력 없이 뜬다
+    import calstrip as CAL
+except Exception:
+    CAL = None
 UPDATE_HOUR = 12                        # 새 버전 확인: 위젯을 켤 때(2분쯤 뒤) 한 번 + 매일 정오에 한 번 (정오에 꺼져 있었으면 켤 때 확인으로 대신)
 UPDATE_POLL_MS = 5 * 60 * 1000           # 정오가 됐는지 5분마다 본다 (절전에서 깨어나도 놓치지 않게)
 import ctypes as _c0
@@ -713,6 +717,8 @@ class Widget:
         self.lock = threading.Lock()
         self.dragging = False
         self.ticks = 0
+        self.cal = None                       # 제목 줄 아래 달력 (CalStrip) — 만들지 못하면 None
+        self.cal_lift = 0                     # 달력 때문에 화면 아래에서 위젯을 올린 만큼 (줄면 제자리로)
         self.root.report_callback_exception = lambda *a: K.log_line("ERROR  " + " ".join(str(v) for v in a[:2]))
         k = K._kernel32()
         self.ev_show = k.CreateEventW(None, False, False, K.SHOW_EVENT)      # 바로가기를 또 누르면 «앞으로 나와»
@@ -860,6 +866,7 @@ class Widget:
         self.status = tk.Label(self.root, text="", bg=PANEL, fg="#c82014", font=F(8), anchor="w")
         self.status.pack(fill="x", padx=PAD + px(2), pady=(px(6), 0))
         self.build_memo(st)
+        self.build_cal(st)
         for w in (self.root, self.bgc, bar, self.title_lb, grid, self.status):
             self.bind_drag(w)
 
@@ -911,6 +918,8 @@ class Widget:
         vm.add_cascade(label="자동 접기 (작은 단추로)", menu=fm)
         self.mine_var = tk.BooleanVar(value=MINE_ON)
         vm.add_checkbutton(label="업무전용 칸 쓰기 (끄면 예전 배치 · 위젯이 다시 켜져요)", variable=self.mine_var, command=self.on_mine)
+        if self.cal is not None:
+            vm.add_checkbutton(label="달력 보이기 (일정 점 표시 · 이 PC에만 저장)", variable=self.cal_var, command=self.apply_cal)
         if self.memo_strip is not None:
             vm.add_checkbutton(label="메모 보이기 (포스트잇·체크리스트·알림 · 이 PC에만 저장)", variable=self.memo_var, command=self.apply_memo)
         self.lite_var = tk.BooleanVar(value=LITE)
@@ -998,6 +1007,8 @@ class Widget:
         except Exception as e:
             K.log_line("업무위젯 메모 저장 오류 %r" % e)
             raise
+        if getattr(self, "cal", None) is not None:        # 메모 알림 날짜가 바뀌었을 수 있다 → 달력 점 다시 그리기
+            self.cal.redraw()
 
     def memo_extra(self):
         return self.memo_h + px(6) if self.memo_strip is not None and self.memo_var.get() else 0
@@ -1019,6 +1030,71 @@ class Widget:
                 self.memo_strip.reopen()
             self.apply_clock(save=False)                  # 위젯 높이 다시 맞추기
             self.keep_visible()
+        if getattr(self, "cal", None) is not None:        # 메모를 끄면 달력의 메모 알림 점도 뺀다 (build_memo 때는 달력이 아직 없다)
+            self.cal.redraw()
+
+    # ── 달력 (제목 줄 바로 아래 · 일정과 메모 알림을 날짜 점으로) — calstrip.py ──
+    def build_cal(self, st):
+        self.cal_var = tk.BooleanVar(value=bool(st.get("cal_on", False)))
+        if MEMO is None or CAL is None:                   # 날짜 창이 postit.py 의 창을 쓴다
+            return
+        try:
+            self.cal = CAL.CalStrip(self.root, PANEL, px, F, SIZE_W - 2 * PAD, CAL.load_events(st.get("events")),
+                                    save=self.save_events,
+                                    memos=lambda: self.memo_strip.memos if self.memo_strip is not None and self.memo_var.get() else [],
+                                    open_memo=lambda mid: self.memo_strip.open(mid, flash=True),
+                                    on_resize=lambda: self.cal_on() and self.apply_clock(save=False))   # 주 수가 바뀌면 위젯 높이도
+        except Exception as e:
+            K.log_line("업무위젯 달력 만들기 오류 %s" % type(e).__name__)
+            self.cal = None
+            return
+        self.apply_cal(save=False)
+
+    def save_events(self, events):
+        """일정을 위젯 상태 파일에 저장 (이 PC에만). 실패하면 오류 종류만 기록에 남긴다 — 일정 글은 남기지 않는다."""
+        try:
+            K.save_state(events=events)
+        except Exception as e:
+            K.log_line("업무위젯 일정 저장 오류 %s" % type(e).__name__)
+            raise
+
+    def cal_on(self):
+        return self.cal is not None and self.cal_var.get()
+
+    def cal_extra(self):
+        return self.cal.need_height() + px(4) if self.cal_on() else 0
+
+    def cal_anchor(self):
+        """제목 줄 아래에 붙는 것들(AI 링)이 따라 붙을 자리 — 달력이 보이면 달력 아래"""
+        return self.cal if self.cal_on() else self.bar
+
+    def home_fit(self, height):
+        """키가 height 가 될 때의 y. 화면 아래에서 올린 만큼은 cal_lift 에 기억해 두고, 키가 줄면 제자리(저장된 자리)로 돌아온다."""
+        if CAL is None or (not self.cal_on() and not self.cal_lift):     # 달력을 안 쓰면 예전처럼 자리를 건드리지 않는다
+            return None
+        self.root.update_idletasks()
+        y, self.cal_lift = CAL.fit_home(self.root.winfo_y(), self.cal_lift, height,
+                                        lambda yy, h: K.fit_on_screen(self.root.winfo_x(), yy, SIZE_W, h)[1])
+        return y
+
+    def apply_cal(self, save=True):
+        if self.cal is None:
+            return
+        on = self.cal_var.get()
+        self.cal.pack_forget()
+        if on:
+            self.cal.tick(datetime.now().date())
+            self.cal.redraw()
+            self.cal.pack(padx=PAD, pady=(px(4), 0), after=self.bar)
+        else:
+            self.cal.close_popup()                        # 꺼도 일정은 그대로 둔다
+        if save:
+            try:
+                K.save_state(cal_on=on)
+            except Exception:
+                pass
+            self.apply_clock(save=False)                  # 위젯 높이 다시 맞추기
+            self.keep_visible()
 
     # ── AI 사용량 링 (위젯 위쪽 줄에 크게 / 제목 줄 📍 왼쪽에 작게) ──
     def ai_extra(self):
@@ -1037,7 +1113,7 @@ class Widget:
             self.ai_bar.set_big(top)
             self.ai_bar.configure_show(names, self.ai_wait_var.get())
             if top:
-                self.ai_bar.pack(in_=self.root, after=self.bar, pady=(px(4), 0))
+                self.ai_bar.pack(in_=self.root, after=self.cal_anchor(), pady=(px(4), 0))     # 달력이 보이면 달력 아래
             else:
                 self.ai_bar.pack(in_=self.bar, side="right", padx=(0, px(2)), after=self.pin_label)
         else:
@@ -1071,8 +1147,8 @@ class Widget:
         else:
             self.clock_row.grid_remove()
         self.base_h = SIZE_H if (on or MINE_ON) else SIZE_H - (TILE + GAP)   # 업무전용 배치는 윗줄에 기관접수대기 칸이 있어서 높이 그대로
-        self.base_h += self.ai_extra() + self.memo_extra()
-        self.set_height(self.base_h)
+        self.base_h += self.ai_extra() + self.memo_extra() + self.cal_extra()
+        self.set_height(self.base_h, self.home_fit(self.base_h))     # 달력으로 길어져 화면 아래로 넘치면 올린다
         if save:
             try:
                 K.save_state(clock_cards=on)
@@ -2046,12 +2122,15 @@ class Widget:
         if not self.dragging:
             return
         self.dragging = False
+        if (self.root.winfo_x(), self.root.winfo_y()) != (self.wx, self.wy):     # 손으로 옮겼으면 그 자리가 새 제자리
+            self.cal_lift = 0
         self.keep_visible()
         self.save_pos()
 
     def save_pos(self):
+        """제자리를 적는다 — 달력 때문에 올려 둔 만큼(cal_lift)은 빼고 원래 자리로"""
         try:
-            K.save_state(x=self.root.winfo_x(), y=self.root.winfo_y() + (self.sub_extra if self.sub_up else 0))
+            K.save_state(x=self.root.winfo_x(), y=self.root.winfo_y() + (self.sub_extra if self.sub_up else 0) + self.cal_lift)
         except Exception:
             pass
 
@@ -2798,6 +2877,7 @@ class Widget:
             nx, ny = K.fit_on_screen(x, y, self.root.winfo_width(), self.root.winfo_height())
             if (nx, ny) != (x, y):
                 self.root.geometry("+%d+%d" % (nx, ny))
+                self.cal_lift = 0                # 화면 안으로 옮긴 자리가 새 제자리
             if raise_:
                 self.root.attributes("-topmost", True)
                 self.root.lift()
@@ -2821,6 +2901,8 @@ class Widget:
         """위젯을 숨기고 시스템 트레이(작업표시줄 오른쪽 아래)에 아이콘을 둔다. 아이콘을 누르면 되살아난다."""
         if self.mini is not None:
             return
+        if self.cal is not None:
+            self.cal.close_popup()
         if self.folded:                          # 접힌 단추에서 «닫기»: 단추를 거두고, 되살릴 때 단추 자리에 맞춰 펼쳐지게 둔다
             if not self.tray.add():
                 return
@@ -2835,7 +2917,7 @@ class Widget:
             self.root.geometry("+%d+%d" % (x, y))
             self.mini = True
             try:
-                K.save_state(x=x, y=y)           # 숨긴 창의 winfo_x 는 바로 안 바뀌므로 계산한 자리를 그대로 적는다
+                K.save_state(x=x, y=y + self.cal_lift)    # 숨긴 창의 winfo_x 는 바로 안 바뀌므로 계산한 자리를 그대로 적는다 (달력으로 올린 만큼은 빼고)
             except Exception:
                 pass
             return
@@ -2995,6 +3077,8 @@ class Widget:
             return
         self.close_sub()
         self.hide_tip()
+        if self.cal is not None:
+            self.cal.close_popup()
         self.save_pos()
         if self.bubble is None or not self.bubble.winfo_exists():
             self.make_bubble()
@@ -3052,6 +3136,7 @@ class Widget:
         moved = self.bdrag[4]
         self.bdrag = None
         if moved:
+            self.cal_lift = 0                    # 단추를 옮겼으면 펼칠 자리가 새 제자리
             self.keep_bubble_visible()
         else:
             self.unfold()
@@ -3209,6 +3294,8 @@ class Widget:
                 self.cards[key].flip(vals[key])
             else:
                 cv.itemconfigure(item, text=vals[key])
+        if self.cal_on():                        # 자정이 지나면 오늘 표시를 옮긴다
+            self.cal.tick(d.date())
 
     def poll(self):
         """바로가기를 또 눌렀는지(앞으로 나오기) · 2초마다 화면 밖·숨김 확인."""
