@@ -991,7 +991,7 @@ class Widget:
             try:
                 K.save_state(memos=memos, memo="")
             except Exception as e:
-                K.log_line("업무위젯 예전 메모 정리 오류 %r" % e)
+                K.log_line("업무위젯 예전 메모 정리 오류 %s" % type(e).__name__)     # %r 은 메모 글까지 기록에 남긴다
         self.memo_strip = MEMO.MemoStrip(self.root, PANEL, px, F, memos, save=self.save_memos,
                                          notify=lambda t, x: self.show_notice(t, x), topmost=lambda: self.pinned)
         self.memo_strip.update_idletasks()                            # 높이를 미리 재 둔다 (위젯 높이 계산용)
@@ -1001,11 +1001,11 @@ class Widget:
             self.root.after(800, self.memo_strip.reopen)              # 열어 둔 채로 끈 포스트잇은 다시 연다
 
     def save_memos(self, ms):
-        """메모를 위젯 상태 파일에 저장 (이 PC에만). 실패하면 기록에 남긴다 — 조용히 넘기면 메모가 사라진 줄 모른다."""
+        """메모를 위젯 상태 파일에 저장 (이 PC에만). 실패하면 오류 종류를 기록에 남긴다 — 조용히 넘기면 메모가 사라진 줄 모른다."""
         try:
             K.save_state(memos=ms, memo="")
         except Exception as e:
-            K.log_line("업무위젯 메모 저장 오류 %r" % e)
+            K.log_line("업무위젯 메모 저장 오류 %s" % type(e).__name__)           # %r 은 메모 글까지 기록에 남긴다
             raise
         if getattr(self, "cal", None) is not None:        # 메모 알림 날짜가 바뀌었을 수 있다 → 달력 점 다시 그리기
             self.cal.redraw()

@@ -16,6 +16,10 @@ def load():
             name = next(n for n in z.namelist() if n.endswith("/widget/바로가기위젯.pyw"))
             (wdir / "바로가기위젯_원본.pyw").write_bytes(z.read(name))
         sys.dont_write_bytecode = True
+        spec = importlib.util.spec_from_file_location("ww_build", REPO / "build.py")
+        build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(build)
+        build.patch_file(wdir / "바로가기위젯_원본.pyw", "widget/바로가기위젯_원본.pyw")     # 설치 묶음과 같은 패치
         sys.path.insert(0, str(wdir))
         for m in ("postit", "calstrip", "ai_usage"):
             sys.modules.pop(m, None)

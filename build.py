@@ -132,6 +132,75 @@ BROWSER_NAME = BROWSERS[BROWSER][0]
 _PROF = "" if BROWSER == "chrome" else "_edge"
 '''
 
+# 위젯 상태 파일(widget_state.json: 설정·메모·일정) 읽기·쓰기. 키트의 save_state 는 파일을 먼저 비운 뒤 글을 바꿔 써서,
+# 저장 도중 오류(짝 없는 서로게이트 등)나 중단이 나면 0바이트가 되고 다음 저장이 빈 상태로 덮었다
+STATE_OLD = '''def load_state():
+    try:
+        return json.loads(STATE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def save_state(**kw):
+    st = load_state()
+    st.update(kw)
+    BASE.mkdir(parents=True, exist_ok=True)
+    STATE.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+'''
+STATE_NEW = '''def _retry(fn):
+    """백신·다른 프로그램이 파일을 잠깐 잡고 있으면(PermissionError) 0.05초씩 기다려 다시 해 본다 (모두 약 1초)."""
+    for _ in range(20):
+        try:
+            return fn()
+        except PermissionError:
+            time.sleep(0.05)
+    return fn()
+
+
+def _read_state():
+    """(상태, 깨진 원문). 파일이 없으면 ({}, b""), 내용이 깨졌으면 ({}, 원문). 있는데 읽지 못하면 OSError 를 그대로 올린다."""
+    try:
+        raw = _retry(STATE.read_bytes)
+    except FileNotFoundError:
+        return {}, b""
+    try:
+        st = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        st = None
+    return (st, b"") if isinstance(st, dict) else ({}, raw)
+
+
+def load_state():
+    try:
+        return _read_state()[0]
+    except Exception:
+        return {}
+
+
+def save_state(**kw):
+    """임시 파일에 다 쓴 뒤 한 번에 바꿔 끼운다 — 어디서 실패해도 기존 파일은 그대로 남는다."""
+    st, broken = _read_state()                  # 못 읽으면 여기서 멈춘다 (빈 상태로 덮지 않게)
+    st.update(kw)
+    data = json.dumps(st, ensure_ascii=False).encode("utf-8")      # 인코딩이 안 되면 파일을 건드리기 전에 멈춘다
+    BASE.mkdir(parents=True, exist_ok=True)
+    tmp = STATE.with_name("%s.%d.%d.tmp" % (STATE.name, os.getpid(), threading.get_ident()))
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        if broken:                              # 깨진 원문은 되살릴 수 있게 따로 남긴 뒤에만 덮는다
+            bad = STATE.with_name("widget_state.broken-%s.json" % datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+            bad.write_bytes(broken)
+            log_line("widget  상태 파일이 깨져 있어 %s 로 남기고 새로 저장" % bad.name)
+        _retry(lambda: os.replace(tmp, STATE))
+    finally:
+        try:
+            tmp.unlink()                        # 성공했으면 이미 없다
+        except OSError:
+            pass
+'''
+
 PATCHES = {
     # 설정에 지역이 아직 없을 때 쓰는 기본 나이스 주소 — 서울(sen) 대신 대전(dje)
     "teacher_config.py": [
@@ -188,6 +257,7 @@ PATCHES = {
     ],
     # 설정에 시각이 비어 있을 때 위젯 [복무] 창이 쓰는 값
     "widget/바로가기위젯_원본.pyw": [
+        (STATE_OLD, STATE_NEW),
         ('c.get("work_end") or "16:20"', 'c.get("work_end") or "16:00"'),
         ('% (end_default, c.get("work_start") or "08:40")', '% (end_default, c.get("work_start") or "08:00")'),
         ('v_start.set(c.get("work_start") or "08:40")', 'v_start.set(c.get("work_start") or "08:00")'),
@@ -352,6 +422,16 @@ def fetch_kit() -> Path:
     return cache
 
 
+def patch_file(p, rel):
+    """PATCHES[rel] 대로 파일을 바꾼다 — 키트가 바뀌어 못 찾으면 묶음을 만들지 않고 멈춘다. (tests/harness.py 도 같이 쓴다)"""
+    s = p.read_text(encoding="utf-8")
+    for old, new in PATCHES[rel]:
+        if s.count(old) != 1:
+            sys.exit(f"X {rel} 에서 바꿀 곳을 찾지 못했습니다: {old[:60]!r}")
+        s = s.replace(old, new)
+    p.write_text(s, encoding="utf-8")
+
+
 def main():
     stage = BUILD / "app"
     dist = BUILD / "dist"
@@ -381,15 +461,9 @@ def main():
         if f.is_file() and f.suffix in (".py", ".pyw"):
             shutil.copy2(f, stage / f.name)
 
-    # 3) 문구·이름 바꾸기 — 키트가 바뀌어 못 찾으면 묶음을 만들지 않고 멈춘다
-    for rel, pairs in PATCHES.items():
-        p = stage / rel
-        s = p.read_text(encoding="utf-8")
-        for old, new in pairs:
-            if s.count(old) != 1:
-                sys.exit(f"X {rel} 에서 바꿀 곳을 찾지 못했습니다: {old[:60]!r}")
-            s = s.replace(old, new)
-        p.write_text(s, encoding="utf-8")
+    # 3) 문구·이름 바꾸기
+    for rel in PATCHES:
+        patch_file(stage / rel, rel)
 
     # 3-1) 버전 표시 + 업데이트 확인용 공개 열쇠
     (stage / U.VERSION_FILE).write_text(json.dumps({"version": VERSION, "kit": KIT_SHA[:12]}), encoding="utf-8")
