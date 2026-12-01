@@ -1046,12 +1046,20 @@ class Widget:
                                     save=self.save_events,
                                     memos=lambda: self.memo_strip.memos if self.memo_strip is not None and self.memo_var.get() else [],
                                     open_memo=lambda mid: self.memo_strip.open(mid, flash=True),
-                                    on_resize=lambda: self.cal_on() and self.apply_clock(save=False))   # 주 수가 바뀌면 위젯 높이도
+                                    on_resize=lambda: self.cal_on() and self.apply_clock(save=False),   # 주 수가 바뀌면 위젯 높이도
+                                    folded=st.get("cal_fold") is True, on_fold=self.save_cal_fold)
         except Exception as e:
             K.log_line("업무위젯 달력 만들기 오류 %s" % type(e).__name__)
             self.cal = None
             return
         self.apply_cal(save=False)
+
+    def save_cal_fold(self, folded):
+        """달력을 접었는지 기억. 저장이 안 돼도 접고 펼치는 것은 막지 않는다."""
+        try:
+            K.save_state(cal_fold=bool(folded))
+        except Exception as e:
+            K.log_line("업무위젯 달력 접기 저장 오류 %s" % type(e).__name__)
 
     def save_events(self, events):
         """일정을 위젯 상태 파일에 저장 (이 PC에만). 실패하면 오류 종류만 기록에 남긴다 — 일정 글은 남기지 않는다."""

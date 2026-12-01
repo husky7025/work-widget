@@ -739,5 +739,123 @@ class Importance(StripBase):
         self.assertEqual((self.cal.popup.color, self.cal.popup.entry.get(), self.cal.events), ("red", "마감", []))
 
 
+class FoldWeek(StripBase):
+    D = date(2026, 12, 3)
+
+    def setUp(self):
+        self.folds = []
+        super().setUp()
+        self.folds.clear()                                                # 처음 만들 때 부른 것은 세지 않는다
+        self.resized.clear()
+        self.cal.canvas.winfo_id()
+
+    def make(self, events, folded=False):
+        cal = C.CalStrip(self.root, "#f2f0eb", px, lambda s, b=False: ("Malgun Gothic", s), 400, events,
+                         self.save, lambda: self.memos, self.opened.append, lambda: self.resized.append(1),
+                         today=self.TODAY, folded=folded, on_fold=self.folds.append)
+        cal.canvas.winfo_id()                                             # 창을 만들어야 숨긴 채로도 이벤트가 닿는다
+        return cal
+
+    def click(self, x, y):
+        self.cal.canvas.event_generate("<Button-1>", x=x, y=y)
+
+    def test_week_of_starts_on_sunday(self):
+        w = C.week_of(date(2026, 12, 1))
+        self.assertEqual((w[0], w[6], len(w)), (date(2026, 11, 29), date(2026, 12, 5), 7))
+        self.assertEqual(C.week_of(date(2026, 11, 29))[0], date(2026, 11, 29))
+        self.assertEqual(C.week_of(date(2026, 12, 5))[0], date(2026, 11, 29))
+
+    def test_folded_height_is_one_row(self):
+        self.assertEqual(C.cal_height(1, px), 76)
+        self.cal = self.make([], folded=True)
+        self.assertEqual((self.cal.need_height(), int(self.cal.canvas.cget("height"))), (76, 76))
+        self.assertEqual(self.resized, [])                              # 만들 때는 부르지 않는다
+
+    def test_toggle_changes_height_and_reports(self):
+        self.assertEqual(self.cal.need_height(), 196)
+        self.cal.toggle_fold()
+        self.assertEqual((self.cal.folded, self.cal.need_height(), self.folds, len(self.resized)), (True, 76, [True], 1))
+        self.cal.toggle_fold()
+        self.assertEqual((self.cal.folded, self.cal.need_height(), self.folds, len(self.resized)),
+                         (False, 196, [True, False], 2))
+
+    def test_folded_shows_only_this_week_including_other_month(self):
+        self.cal = self.make([{"id": "a", "date": "2026-11-29", "text": "지난달 끝", "color": "red"},
+                              {"id": "b", "date": "2026-12-03", "text": "이번 주"},
+                              {"id": "c", "date": "2026-12-15", "text": "다음 주들"}], folded=True)
+        self.assertEqual(self.dots(), ["2026-11-29", "2026-12-03"])
+        self.assertEqual(self.cal.canvas.itemcget(self.cal.canvas.find_withtag("dot-2026-11-29")[0], "fill"), C.SUN)
+        self.assertIsNone(self.cal.cell_center(date(2026, 12, 6)))
+        self.assertEqual(self.cal.day_at(*self.cal.cell_center(date(2026, 11, 29))), date(2026, 11, 29))
+        self.assertEqual(self.cal.day_at(*self.cal.cell_center(date(2026, 12, 5))), date(2026, 12, 5))
+
+    def test_arrows_move_by_week_when_folded(self):
+        self.cal = self.make([], folded=True)
+        y = C.HEAD_H // 2
+        self.click(390, y)                                                # ▶
+        self.assertEqual(self.cal.week, date(2026, 12, 6))
+        self.click(10, y)
+        self.click(10, y)
+        self.assertEqual(self.cal.week, date(2026, 11, 22))
+        self.click(200, y)                                                # 제목 → 이번 주
+        self.assertEqual(self.cal.week, date(2026, 11, 29))
+        self.cal.canvas.event_generate("<MouseWheel>", delta=-120)
+        self.assertEqual(self.cal.week, date(2026, 12, 6))
+
+    def test_toggle_button_and_title(self):
+        y = C.HEAD_H // 2
+        x = 400 - C.ARROW_W - 16
+        self.click(x, y)                                                  # 접기 단추
+        self.assertTrue(self.cal.folded)
+        self.assertEqual(self.cal.canvas.itemcget("title", "text"), "2026년 12월")
+        self.click(x, y)
+        self.assertFalse(self.cal.folded)
+        self.assertEqual(self.cal.month, date(2026, 12, 1))
+        self.assertEqual(self.resized, [1, 1])
+        self.click(10, y)                                                 # 화살표 칸은 그대로 달을 넘긴다
+        self.assertEqual(self.cal.month, date(2026, 11, 1))
+
+    def test_expand_returns_to_the_month_of_the_shown_week(self):
+        self.cal.toggle_fold()
+        for _ in range(5):
+            self.cal.go(1)                                                # 2027-01-03 주
+        self.cal.toggle_fold()
+        self.assertEqual(self.cal.month, date(2027, 1, 1))
+
+    def test_fold_goes_to_this_week_even_after_browsing_months(self):
+        self.cal.go(3)
+        self.cal.toggle_fold()
+        self.assertEqual(self.cal.week, date(2026, 11, 29))
+
+    def test_week_title_uses_the_middle_of_the_week(self):
+        self.cal = self.make([], folded=True)
+        self.cal.go(-1)                                                   # 11/22 ~ 11/28
+        self.assertEqual(self.cal.canvas.itemcget("title", "text"), "2026년 11월")
+
+    def test_midnight_follows_only_the_current_week(self):
+        self.cal = self.make([], folded=True)
+        self.cal.tick(date(2026, 12, 6))
+        self.assertEqual((self.cal.week, self.cal.today), (date(2026, 12, 6), date(2026, 12, 6)))
+        self.cal.go(-3)
+        self.cal.tick(date(2026, 12, 7))
+        self.assertEqual(self.cal.week, date(2026, 11, 15))
+
+    def test_clicking_a_day_works_when_folded(self):
+        self.cal = self.make([], folded=True)
+        picked = []
+        self.cal.open_day = lambda day, at=None, beside=None: picked.append(day)
+        self.click(*self.cal.cell_center(self.D))
+        self.assertEqual(picked, [self.D])
+
+    def test_week_never_leaves_the_supported_range(self):
+        self.cal = self.make([], folded=True)
+        for _ in range(5):
+            self.cal.go(-100000)
+        self.assertGreaterEqual(self.cal.week, date(1899, 12, 31))
+        for _ in range(5):
+            self.cal.go(100000)
+        self.assertLessEqual(self.cal.week, date(2100, 12, 31))
+
+
 if __name__ == "__main__":
     unittest.main()
