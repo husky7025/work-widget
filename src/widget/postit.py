@@ -2,10 +2,12 @@
 """업무위젯 포스트잇 메모.
 
 위젯의 날짜 카드들 위 «메모 줄»에 메모마다 칩이 있고, 칩을 누르면 노란 포스트잇 창이 열리고 다시 누르면 닫힌다 (펼침 칸처럼).
-포스트잇 안은 메모장(여러 줄 글) 또는 체크리스트로 고를 수 있고, ⏰ 로 시각을 정하면 그때 윈도우 알림을 띄우고 창을 연다.
+포스트잇 안은 메모장(여러 줄 글) 또는 체크리스트로 고를 수 있고, ⏰ 로 날짜(직접 입력·달력)와 시각을 정하면 그때 알림 창을 띄우고 메모를 연다.
 메모는 위젯 상태 파일(이 PC)에만 저장한다.
 """
+import calendar
 import ctypes
+import re
 import time
 import tkinter as tk
 import tkinter.font as tkfont
@@ -23,6 +25,7 @@ ALARM_EVERY = 1000   # 알림 시각을 몇 ms 마다 볼지 (시각은 분 단�
 CHIP_MAX = 4          # 메모 줄에 칩을 몇 개까지 (나머지는 «외 N개 ▾»)
 FS_MIN, FS_MAX, FS_DEF = 8, 50, 10   # 메모 글씨 크기 (pt)
 ALPHA_MIN = 0.3       # 이보다 더 투명하면 글을 읽을 수 없다
+WEEK = "월화수목금토일"
 
 # 포스트잇 색: 바탕 · 머리줄(열린 칩) · 테두리 · 입력칸
 PALETTE = {
@@ -193,28 +196,39 @@ def new_memo(text="", kind="text"):
             "color": "yellow", "alpha": 1.0, "w": None, "h": None, "fs": FS_DEF}
 
 
-# ── 알림 시각 ──
-def parse_alarm(s, now=None):
-    """«15:30» «1530» «내일 9:00» «11/26 15:30» → datetime. 못 읽으면 None. 날짜 없이 시각만 적었는데 이미 지났으면 내일."""
-    now = now or datetime.now()
+# ── 알림 날짜·시각 ──
+def parse_date(s, now=None):
+    """«12/5» «12.5» «12월 5일» «2027-1-5» «1205» «5일» «오늘» «내일» «모레» (뒤의 «(토)» 는 무시) → date. 못 읽으면 None.
+    해를 안 적었는데 그제보다 앞선 날짜면 내년, 일만 적었는데 지났으면 다음 달."""
+    today = (now or datetime.now()).date()
+    s = re.sub(r"\([월화수목금토일](요일)?\)", "", s or "").strip()
+    if s in ("오늘", "내일", "모레"):
+        return today + timedelta(days=("오늘", "내일", "모레").index(s))
+    try:
+        m = (re.fullmatch(r"(\d{4}|\d{2})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})\s*[일.]?", s)
+             or re.fullmatch(r"(\d{4})(\d{2})(\d{2})", s))
+        if m:
+            y, mo, d = map(int, m.groups())
+            return today.replace(year=y + 2000 if y < 100 else y, month=mo, day=d)
+        m = re.fullmatch(r"(\d{1,2})\s*[-./월]\s*(\d{1,2})\s*[일.]?", s) or re.fullmatch(r"(\d{2})(\d{2})", s)
+        if m:
+            mo, d = map(int, m.groups())
+            day = today.replace(month=mo, day=d)
+            return day if day >= today - timedelta(days=1) else day.replace(year=today.year + 1)
+        m = re.fullmatch(r"(\d{1,2})\s*일?", s)
+        if m:
+            d = int(m.group(1))
+            if d >= today.day:
+                return today.replace(day=d)
+            return (today.replace(day=1) + timedelta(days=32)).replace(day=d)
+    except ValueError:                                    # 없는 날짜 (2/30 등)
+        pass
+    return None
+
+
+def parse_time(s):
+    """«15:30» «1530» «9» → (시, 분). 못 읽으면 None."""
     s = (s or "").strip().replace("：", ":")
-    day = None
-    if s.startswith("내일"):
-        day, s = (now + timedelta(days=1)).date(), s[2:].strip()
-    elif s.startswith("오늘"):
-        day, s = now.date(), s[2:].strip()
-    parts = s.split()
-    if len(parts) == 2:
-        try:
-            m, d = parts[0].replace("-", "/").replace(".", "/").strip("/").split("/")[-2:]
-            day = datetime(now.year, int(m), int(d)).date()
-            if day < now.date() - timedelta(days=1):
-                day = day.replace(year=now.year + 1)
-        except Exception:
-            return None
-        s = parts[1]
-    elif len(parts) != 1:
-        return None
     try:
         if ":" in s:
             h, mi = s.split(":")
@@ -225,14 +239,9 @@ def parse_alarm(s, now=None):
         else:
             return None
         h, mi = int(h), int(mi)
-        if not (0 <= h < 24 and 0 <= mi < 60):
-            return None
-    except Exception:
+    except ValueError:
         return None
-    if day is None:
-        dt = datetime.combine(now.date(), datetime.min.time()).replace(hour=h, minute=mi)
-        return dt if dt > now else dt + timedelta(days=1)
-    return datetime.combine(day, datetime.min.time()).replace(hour=h, minute=mi)
+    return (h, mi) if 0 <= h < 24 and 0 <= mi < 60 else None
 
 
 def alarm_dt(m):
@@ -242,13 +251,17 @@ def alarm_dt(m):
         return None
 
 
+def date_label(day, now=None):
+    """«12/5(토)» — 올해가 아니면 «2027년 1/5(화)»"""
+    year = "" if day.year == (now or datetime.now()).year else "%d년 " % day.year
+    return "%s%d/%d(%s)" % (year, day.month, day.day, WEEK[day.weekday()])
+
+
 def alarm_label(dt, now=None):
+    """«오늘 12/1(화) 15:30» «내일 12/2(수) 09:00» «12/5(토) 09:00»"""
     now = now or datetime.now()
-    if dt.date() == now.date():
-        return dt.strftime("%H:%M")
-    if dt.date() == (now + timedelta(days=1)).date():
-        return "내일 " + dt.strftime("%H:%M")
-    return "%d/%d %s" % (dt.month, dt.day, dt.strftime("%H:%M"))
+    near = {0: "오늘 ", 1: "내일 "}.get((dt.date() - now.date()).days, "")
+    return "%s%s %s" % (near, date_label(dt.date(), now), dt.strftime("%H:%M"))
 
 
 def remain_label(dt, now=None):
@@ -266,7 +279,7 @@ def remain_label(dt, now=None):
 
 
 def alarm_text(dt, now=None):
-    return "  ⏰ %s(%s)에 알려드려요.(누르면 바꾸기)" % (alarm_label(dt, now), remain_label(dt, now))
+    return "  ⏰ %s · %s ✎" % (alarm_label(dt, now), remain_label(dt, now))
 
 
 def memo_name(m, n=8):
@@ -636,6 +649,84 @@ def ask_yesno(master, px, font, title, message, yes="예", no="아니오", p=Non
     return ans[0]
 
 
+# ── 알림 창 안의 작은 달력: 날짜를 누르면 on_pick(date). 지난 날짜는 누를 수 없다. 휠·◀▶ 로 달을 넘긴다 ──
+class MiniCalendar(tk.Frame):
+    def __init__(self, master, px, font, p, on_pick):
+        super().__init__(master, bg=p["field"], highlightthickness=1, highlightbackground=p["edge"])
+        self.font, self.p, self.on_pick = font, p, on_pick
+        self.sel, self.days = None, []
+        self.month = datetime.now().date().replace(day=1)  # 지금 보여 주는 달
+        bg = p["field"]
+        top = tk.Frame(self, bg=bg)
+        top.pack(fill="x", pady=(px(2), 0))
+        self.prev = tk.Label(top, text="◀", bg=bg, font=font(9), cursor="hand2", padx=px(8))
+        self.prev.pack(side="left")
+        self.prev.bind("<Button-1>", lambda e: self.move(-1))
+        self.next = tk.Label(top, text="▶", bg=bg, fg=INK, font=font(9), cursor="hand2", padx=px(8))
+        self.next.pack(side="right")
+        self.next.bind("<Button-1>", lambda e: self.move(1))
+        self.title = tk.Label(top, bg=bg, fg=INK, font=font(9, True))
+        self.title.pack(side="left", expand=True)
+        grid = tk.Frame(self, bg=bg)
+        grid.pack(padx=px(4), pady=(0, px(4)))
+        for i, name in enumerate("일월화수목금토"):
+            tk.Label(grid, text=name, bg=bg, fg=self._color(i), font=font(8), width=3).grid(row=0, column=i)
+        self.cells = []
+        for r in range(6):                                 # 늘 6주 칸을 두어 창 높이가 달마다 바뀌지 않게
+            for i in range(7):
+                c = tk.Label(grid, bg=bg, font=font(9), width=3, bd=0, highlightthickness=1)
+                c.grid(row=r + 1, column=i, padx=1, pady=1)
+                c.bind("<Button-1>", lambda e, k=r * 7 + i: self.pick(k))
+                self.cells.append(c)
+        for w in [self, top, grid, self.title, self.prev, self.next] + grid.winfo_children():
+            w.bind("<MouseWheel>", lambda e: self.move(-1 if e.delta > 0 else 1))
+        self.draw()
+
+    @staticmethod
+    def _color(col):
+        return "#c82014" if col == 0 else "#1f5fbf" if col == 6 else INK
+
+    def show(self, day):
+        """day 를 고른 날로 표시하고 그 달을 보여 준다"""
+        self.sel = day
+        if day:
+            self.month = max(day, datetime.now().date()).replace(day=1)
+        self.draw()
+
+    def move(self, n):
+        try:
+            m = (self.month + timedelta(days=32 if n > 0 else -1)).replace(day=1)
+        except OverflowError:
+            return
+        if m >= datetime.now().date().replace(day=1):
+            self.month = m
+            self.draw()
+
+    def pick(self, k):
+        day = self.days[k]
+        if day and day >= datetime.now().date():
+            self.show(day)
+            self.on_pick(day)
+
+    def draw(self):
+        today = datetime.now().date()
+        y, mo = self.month.year, self.month.month
+        nums = [n for w in calendar.Calendar(firstweekday=6).monthdayscalendar(y, mo) for n in w]   # 일요일부터
+        nums += [0] * (len(self.cells) - len(nums))
+        self.days = [self.month.replace(day=n) if n else None for n in nums]
+        self.title.configure(text="%d년 %d월" % (y, mo))
+        self.prev.configure(fg=INK if self.month > today.replace(day=1) else self.p["edge"])
+        bg = self.p["field"]
+        for k, (c, day) in enumerate(zip(self.cells, self.days)):
+            past = day is not None and day < today
+            sel = day is not None and day == self.sel
+            mark = sel or day == today                     # 오늘은 초록 테두리, 고른 날은 초록 바탕
+            c.configure(text=str(day.day) if day else "", bg="#00754A" if sel else bg,
+                        fg="#ffffff" if sel else DONE if past else self._color(k % 7), font=self.font(9, mark),
+                        cursor="hand2" if day and not past else "arrow",
+                        highlightbackground="#00754A" if mark else bg)
+
+
 # ── 포스트잇 창 ──
 class PostIt(tk.Toplevel):
     def __init__(self, strip, m, nth):
@@ -923,53 +1014,122 @@ class PostIt(tk.Toplevel):
         self.btns[2].configure(fg="#c26a00" if dt and not self.m.get("fired") else "#5c5c5c")
 
     def alarm_dialog(self):
+        old = getattr(self, "_alarm_d", None)
+        if old is not None and old.winfo_exists():
+            old.lift()
+            return
         px = self.px
         c = self.c
         d, d_in = card_window(self, px, self.font, "⏰ 메모 알림", c)
-        tk.Label(d_in, text="언제 알려 드릴까요?", bg=c["bg"], fg=INK, font=self.font(10, True)).pack(anchor="w", padx=px(12), pady=(px(10), px(2)))
-        tk.Label(d_in, text="예) 15:30 · 내일 9:00 · 11/26 15:30", bg=c["bg"], fg="#6b6b6b", font=self.font(8)).pack(anchor="w", padx=px(12))
-        e = tk.Entry(d_in, font=self.font(11), width=16, justify="center")
-        e.pack(padx=px(12), pady=px(6))
+        self._alarm_d = d
         dt = alarm_dt(self.m)
-        e.insert(0, alarm_label(dt) if dt and not self.m.get("fired") else (datetime.now() + timedelta(minutes=30)).strftime("%H:%M"))
+        on = bool(dt and not self.m.get("fired"))
+        tk.Label(d_in, text="언제 알려 드릴까요?", bg=c["bg"], fg=INK, font=self.font(10, True)).pack(anchor="w", padx=px(12), pady=(px(10), px(4)))
+
+        def field(label):
+            row = tk.Frame(d_in, bg=c["bg"])
+            row.pack(padx=px(12), pady=px(3))
+            tk.Label(row, text=label, bg=c["bg"], fg=INK, font=self.font(9, True)).pack(side="left", padx=(0, px(6)))
+            e = tk.Entry(row, font=self.font(11), width=16, justify="center")
+            e.pack(side="left")
+            e.bind("<Button-1>", lambda ev: (d.focus_force(), e.focus_set()), add="+")   # 테두리 없는 창: 누를 때 키보드를 가져온다
+            return e
+
+        def put(e, text):
+            e.delete(0, "end")
+            e.insert(0, text)
+
+        def picked(day):
+            put(de, date_label(day))
+            preview()
+
+        de = field("날짜")
+        tk.Label(d_in, text="직접 적거나(12/5 · 내일) 달력에서 누르세요", bg=c["bg"], fg="#6b6b6b", font=self.font(8)).pack(padx=px(12))
+        cal = MiniCalendar(d_in, px, self.font, c, picked)
+        cal.pack(padx=px(12), pady=(px(2), px(4)))
+        te = field("시각")
         quick = tk.Frame(d_in, bg=c["bg"])
         quick.pack(padx=px(12))
+        info = tk.Label(d_in, text="", bg=c["bg"], font=self.font(8), wraplength=px(260))
+
+        def read():
+            """적은 날짜·시각 → (datetime, None) 또는 (None, 안내 글)"""
+            day, hm = parse_date(de.get()), parse_time(te.get())
+            if day is None:
+                return None, "날짜를 못 읽었어요. 12/5 처럼 적어 주세요."
+            if hm is None:
+                return None, "시각을 못 읽었어요. 15:30 처럼 적어 주세요."
+            t = datetime(day.year, day.month, day.day, *hm)
+            if t <= datetime.now():
+                return None, "이미 지난 시각이에요. 날짜나 시각을 바꿔 주세요."
+            return t, None
+
+        def preview():
+            t, msg = read()
+            info.configure(text=msg or "→ %s · %s" % (alarm_label(t), remain_label(t)), fg="#c82014" if msg else "#00754A")
+
+        def set_to(t):
+            put(de, date_label(t.date()))
+            put(te, t.strftime("%H:%M"))
+            cal.show(t.date())
+            preview()
+
         for lab, mins in (("10분 뒤", 10), ("30분 뒤", 30), ("1시간 뒤", 60)):
             tk.Button(quick, text=lab, font=self.font(8), relief="groove", bg=c["field"],
-                      command=lambda n=mins: (e.delete(0, "end"), e.insert(0, (datetime.now() + timedelta(minutes=n)).strftime("%H:%M")))
-                      ).pack(side="left", padx=px(2))
-        err = tk.Label(d_in, text="", bg=c["bg"], fg="#c82014", font=self.font(8))
-        err.pack()
+                      command=lambda n=mins: set_to(datetime.now() + timedelta(minutes=n))).pack(side="left", padx=px(2))
+        info.pack(pady=(px(4), 0))
 
-        def ok(ev=None):
-            t = parse_alarm(e.get())
-            if t is None:
-                err.configure(text="시각을 못 읽었어요. 15:30 처럼 적어 주세요.")
-                return
-            self.m["alarm"], self.m["fired"] = t.isoformat(timespec="minutes"), False
+        def typed_date(ev):
+            day = parse_date(de.get())
+            if day != cal.sel:
+                cal.show(day)
+            preview()
+
+        def tidy_date(ev):                               # 칸을 벗어나면 «12/5(토)» 모양으로 다듬는다
+            day = parse_date(de.get())
+            if day:
+                put(de, date_label(day))
+
+        de.bind("<KeyRelease>", typed_date)
+        de.bind("<FocusOut>", tidy_date)
+        te.bind("<KeyRelease>", lambda ev: preview())
+
+        def done():
             self.strip.changed(now=True)
             self.strip.refresh()
             self.show_alarm()
             d.destroy()
+
+        def ok(ev=None):
+            t, msg = read()
+            if t is None:
+                info.configure(text=msg, fg="#c82014")
+                return
+            self.m["alarm"], self.m["fired"] = t.isoformat(timespec="minutes"), False
+            done()
 
         def off():
             self.m["alarm"], self.m["fired"] = None, False
-            self.strip.changed(now=True)
-            self.strip.refresh()
-            self.show_alarm()
-            d.destroy()
+            done()
 
         bf = tk.Frame(d_in, bg=c["bg"])
-        bf.pack(pady=(px(2), px(10)))
+        bf.pack(pady=(px(4), px(10)))
         tk.Button(bf, text="알림 맞추기", font=self.font(9, True), relief="groove", bg="#00754A", fg="#ffffff", padx=px(8), command=ok).pack(side="left", padx=px(3))
-        if dt and not self.m.get("fired"):
+        if on:
             tk.Button(bf, text="알림 끄기", font=self.font(9), relief="groove", bg=c["field"], padx=px(6), command=off).pack(side="left", padx=px(3))
         tk.Button(bf, text="취소", font=self.font(9), relief="groove", bg=c["field"], padx=px(6), command=d.destroy).pack(side="left", padx=px(3))
-        e.bind("<Return>", ok)
-        card_show(d, px, at=(self.winfo_rootx() + px(10), self.winfo_rooty() + px(30)))
+        for e in (de, te):
+            e.bind("<Return>", ok)
+        d.bind("<Escape>", lambda ev: d.destroy())
+        set_to(dt if on else datetime.now() + timedelta(minutes=30))
+        d.update_idletasks()                             # 달력까지 넣은 창은 커서, 메모가 있는 모니터 안에 다 보이게 자리를 잡는다
+        l, t, r, b = screen_area(self)
+        x = max(l, min(self.winfo_rootx() + px(10), r - d.winfo_reqwidth()))
+        y = max(t, min(self.winfo_rooty() + px(30), b - d.winfo_reqheight()))
+        card_show(d, px, at=(x, y))
         d.focus_force()
-        e.focus_set()
-        e.select_range(0, "end")
+        te.focus_set()
+        te.select_range(0, "end")
 
     def flash(self, n=8):
         if not self.winfo_exists():
