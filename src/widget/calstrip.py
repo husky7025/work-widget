@@ -17,7 +17,8 @@ TEXT_MAX = 60          # 일정 한 건의 글자 수
 DAY_MAX = 10           # 하루에 일정 몇 건까지
 FIRST_MONTH, LAST_MONTH = date(1900, 1, 1), date(2100, 12, 1)
 SIDE, ARROW_W = 4, 32  # 날짜 칸 좌우 여백 · ◀ ▶ 를 누를 수 있는 너비
-FOLD_X, FOLD_R = 16, 14  # 접기 단추: ▶ 칸 왼쪽으로 떨어진 거리 · 누를 수 있는 반지름
+FOLD_X, FOLD_GAP, FOLD_R = 22, 12, 10  # 접기 단추 둘(▴ ▾): ▶ 칸에서 떨어진 거리 · 둘 사이 간격의 절반 · 누를 수 있는 반지름
+LEVELS_FOLD = (0, 1, 2)   # 0 펼침 · 1 이번 주 한 줄 · 2 머리줄만
 RECHECK_MS = (50, 200, 500)     # 날짜 창을 올린 뒤 몇 ms 에 자리를 다시 확인할지
 
 CARD, EDGE = "#ffffff", "#e4e0d8"                                # 위젯 타일과 같은 바탕·테두리
@@ -53,7 +54,8 @@ def shift_month(first, n):
 
 
 def cal_height(weeks, px):
-    return px(HEAD_H) + px(DOW_H) + weeks * px(ROW_H) + px(FOOT_H)
+    """weeks 줄이 보일 때의 높이. 0 이면 머리줄만."""
+    return px(HEAD_H) + (px(DOW_H) + weeks * px(ROW_H) if weeks else 0) + px(FOOT_H)
 
 
 def week_of(day):
@@ -145,16 +147,16 @@ class CalStrip(tk.Frame):
     on_resize: 주 수가 바뀌어 키가 달라졌을 때 부른다."""
 
     def __init__(self, master, bg, px, font, width, events, save, memos, open_memo, on_resize, today=None,
-                 folded=False, on_fold=None):
+                 fold=0, on_fold=None):
         super().__init__(master, bg=bg)
         self.px, self.font, self.cal_w = px, font, width
         self.events = events
         self._save, self._memos, self._open_memo, self._on_resize = save, memos, open_memo, on_resize
         self.today = today or date.today()
         self.month = self.today.replace(day=1)                    # 보는 달의 1일
-        self.folded = bool(folded)                                # 접으면 한 주만 보인다
+        self.level = fold if fold in LEVELS_FOLD else 0           # 0 펼침 · 1 이번 주 한 줄 · 2 머리줄만 (모르는 값은 펼침)
         self.week = week_of(self.today)[0]                        # 접었을 때 보는 주의 일요일
-        self._on_fold = on_fold or (lambda folded: None)
+        self._on_fold = on_fold or (lambda level: None)
         self.popup = None                                         # 열려 있는 날짜 창 (한 번에 하나)
         self.canvas = tk.Canvas(self, width=width, height=self.need_height(), bg=CARD, bd=0, highlightthickness=0)
         self.canvas.pack()
@@ -162,41 +164,50 @@ class CalStrip(tk.Frame):
         self.canvas.bind("<MouseWheel>", lambda e: self.go(-1 if e.delta > 0 else 1))
         self.redraw()
 
-    # 달(접었을 때는 주) 넘기기
+    # 달(한 줄일 때는 주) 넘기기
     def show_month(self, first):
         self.month = shift_month(first, 0)
         self.redraw()
 
     def go(self, n):
-        if self.folded:
+        if self.level == 1:
             self.week = shift_week(self.week, n)
             self.redraw()
         else:
             self.show_month(shift_month(self.month, n))
 
     def go_today(self):
-        if self.folded:
+        if self.level == 1:
             self.week = week_of(self.today)[0]
             self.redraw()
         else:
             self.show_month(self.today)
 
-    def toggle_fold(self):
-        """펼친 달력 ↔ 이번 주 한 줄. 접으면 이번 주, 펼치면 보던 주가 든 달."""
-        if self.folded:
-            self.month = shift_month(week_of(self.week)[3].replace(day=1), 0)
-            self.folded = False
-        else:
+    def fold_more(self):
+        """한 단 접기: 펼침 → 이번 주 한 줄 → 머리줄만"""
+        self._set_level(self.level + 1)
+
+    def fold_less(self):
+        """한 단 펼치기"""
+        self._set_level(self.level - 1)
+
+    def _set_level(self, new):
+        old = self.level
+        if new == old or new not in LEVELS_FOLD:
+            return
+        if new == 1:                                           # 한 줄은 늘 이번 주
             self.week = week_of(self.today)[0]
-            self.folded = True
-        self._on_fold(self.folded)                             # 기억은 부른 쪽이 한다
+        elif old == 1:                                         # 한 줄에서 나오면 보던 주가 든 달
+            self.month = shift_month(week_of(self.week)[3].replace(day=1), 0)
+        self.level = new
+        self._on_fold(new)                                     # 기억은 부른 쪽이 한다
         self.redraw()
 
     def tick(self, today):
-        """날짜가 바뀌면 오늘 표시를 옮긴다. 이번 달(접었으면 이번 주)을 보고 있었으면 새 달(주)로 따라간다."""
+        """날짜가 바뀌면 오늘 표시를 옮긴다. 이번 달(한 줄이면 이번 주)을 보고 있었으면 새 달(주)로 따라간다."""
         if today == self.today:
             return
-        if self.folded:
+        if self.level == 1:
             follow = self.week == week_of(self.today)[0]
             self.today = today
             if follow:
@@ -209,8 +220,8 @@ class CalStrip(tk.Frame):
 
     # 자리 계산
     def _rows(self):
-        """지금 보이는 주들 (펼치면 그 달의 모든 주, 접으면 한 주)"""
-        return [week_of(self.week)] if self.folded else month_weeks(self.month)
+        """지금 보이는 주들 (펼치면 그 달의 모든 주, 한 줄이면 한 주, 머리줄만이면 없다)"""
+        return [week_of(self.week)] if self.level == 1 else [] if self.level == 2 else month_weeks(self.month)
 
     def need_height(self):
         return cal_height(len(self._rows()), self.px)
@@ -252,11 +263,15 @@ class CalStrip(tk.Frame):
         y = px(HEAD_H) // 2
         c.create_text(px(ARROW_W) // 2, y, text="◀", fill=DAY, font=self.font(9))
         c.create_text(self.cal_w - px(ARROW_W) // 2, y, text="▶", fill=DAY, font=self.font(9))
-        shown = week_of(self.week)[3] if self.folded else self.month      # 접었을 때는 그 주 한가운데 날의 달
+        shown = week_of(self.week)[3] if self.level == 1 else self.month  # 한 줄일 때는 그 주 한가운데 날의 달
         c.create_text(self.cal_w // 2, y, text="%d년 %d월" % (shown.year, shown.month), fill=DAY,
                       font=self.font(9, True), tags="title")
-        c.create_text(self.cal_w - px(ARROW_W) - px(FOLD_X), y, text="▾" if self.folded else "▴", fill=GREEN,
-                      font=self.font(13, True), tags="fold")                     # 접기·펼치기 단추
+        mid = self.cal_w - px(ARROW_W) - px(FOLD_X)
+        for text, x, on, tag in (("▴", mid - px(FOLD_GAP), self.level < 2, "fold-up"),      # 접기 · 펼치기 단추
+                                 ("▾", mid + px(FOLD_GAP), self.level > 0, "fold-down")):  # 더 할 수 없으면 흐리게
+            c.create_text(x, y, text=text, fill=GREEN if on else DIM, font=self.font(13, True), tags=("fold", tag))
+        if self.level == 2:
+            return self._finish(resized)
         for col, name in enumerate("일월화수목금토"):
             c.create_text(self._col_x(col), px(HEAD_H) + px(DOW_H) // 2, text=name, fill=_day_color(col), font=self.font(8))
         marked = day_levels(self.events, self._memos())
@@ -270,7 +285,7 @@ class CalStrip(tk.Frame):
                     half_w, half_h = px(14), px(ROW_H) // 2 - 1
                     c.create_rectangle(x - half_w, y - half_h, x + half_w, y + half_h, outline=GREEN,
                                        width=max(1, px(1)), tags="today")
-                other = self.folded and day.month != shown.month        # 접었을 때 이웃 달의 날짜는 흐리게
+                other = self.level == 1 and day.month != shown.month    # 한 줄일 때 이웃 달의 날짜는 흐리게
                 c.create_text(x, y - px(5), text=str(day.day), fill=DIM if other else _day_color(col),
                               font=self.font(9, today))
                 key = day.isoformat()
@@ -278,6 +293,9 @@ class CalStrip(tk.Frame):
                     r, dy = max(2, px(3)), y + px(8)
                     c.create_oval(x - r, dy - r, x + r, dy + r, fill=COLORS[marked[key]], outline="",
                                   tags=("dot", "dot-" + key))
+        self._finish(resized)
+
+    def _finish(self, resized):
         if self.popup is not None:
             self._fill_popup()
             self._keep_on_screen()
@@ -301,8 +319,10 @@ class CalStrip(tk.Frame):
             self.go(-1)
         elif e.x >= self.cal_w - px(ARROW_W):
             self.go(1)
-        elif abs(e.x - (self.cal_w - px(ARROW_W) - px(FOLD_X))) <= px(FOLD_R):
-            self.toggle_fold()
+        elif abs(e.x - (self.cal_w - px(ARROW_W) - px(FOLD_X) - px(FOLD_GAP))) <= px(FOLD_R):
+            self.fold_more()
+        elif abs(e.x - (self.cal_w - px(ARROW_W) - px(FOLD_X) + px(FOLD_GAP))) <= px(FOLD_R):
+            self.fold_less()
         else:
             x1, _, x2, _ = self.canvas.bbox("title")
             if x1 <= e.x <= x2:

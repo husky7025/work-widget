@@ -739,58 +739,109 @@ class Importance(StripBase):
         self.assertEqual((self.cal.popup.color, self.cal.popup.entry.get(), self.cal.events), ("red", "마감", []))
 
 
-class FoldWeek(StripBase):
+class Fold(StripBase):
     D = date(2026, 12, 3)
+    UP = 400 - C.ARROW_W - C.FOLD_X - C.FOLD_GAP          # ▴ 접기 단추의 가운데 x
+    DOWN = 400 - C.ARROW_W - C.FOLD_X + C.FOLD_GAP        # ▾ 펼치기 단추
 
     def setUp(self):
-        self.folds = []
+        self.levels = []
         super().setUp()
-        self.folds.clear()                                                # 처음 만들 때 부른 것은 세지 않는다
+        self.levels.clear()                                               # 처음 만들 때 부른 것은 세지 않는다
         self.resized.clear()
-        self.cal.canvas.winfo_id()
 
-    def make(self, events, folded=False):
+    def make(self, events, fold=0):
         cal = C.CalStrip(self.root, "#f2f0eb", px, lambda s, b=False: ("Malgun Gothic", s), 400, events,
                          self.save, lambda: self.memos, self.opened.append, lambda: self.resized.append(1),
-                         today=self.TODAY, folded=folded, on_fold=self.folds.append)
+                         today=self.TODAY, fold=fold, on_fold=self.levels.append)
         cal.canvas.winfo_id()                                             # 창을 만들어야 숨긴 채로도 이벤트가 닿는다
         return cal
 
     def click(self, x, y):
         self.cal.canvas.event_generate("<Button-1>", x=x, y=y)
 
+    def title(self):
+        return self.cal.canvas.itemcget("title", "text")
+
+    def fill(self, tag):
+        c = self.cal.canvas
+        return c.itemcget(c.find_withtag(tag)[0], "fill")
+
+    # 주 계산
     def test_week_of_starts_on_sunday(self):
         w = C.week_of(date(2026, 12, 1))
         self.assertEqual((w[0], w[6], len(w)), (date(2026, 11, 29), date(2026, 12, 5), 7))
         self.assertEqual(C.week_of(date(2026, 11, 29))[0], date(2026, 11, 29))
         self.assertEqual(C.week_of(date(2026, 12, 5))[0], date(2026, 11, 29))
 
-    def test_folded_height_is_one_row(self):
+    # 높이와 단계
+    def test_heights_of_the_three_levels(self):
         self.assertEqual(C.cal_height(1, px), 76)
-        self.cal = self.make([], folded=True)
-        self.assertEqual((self.cal.need_height(), int(self.cal.canvas.cget("height"))), (76, 76))
-        self.assertEqual(self.resized, [])                              # 만들 때는 부르지 않는다
+        self.assertEqual([self.make([], fold=n).need_height() for n in (0, 1, 2)], [196, 76, 28])
+        self.assertEqual(self.resized, [])                                # 만들 때는 부르지 않는다
 
-    def test_toggle_changes_height_and_reports(self):
-        self.assertEqual(self.cal.need_height(), 196)
-        self.cal.toggle_fold()
-        self.assertEqual((self.cal.folded, self.cal.need_height(), self.folds, len(self.resized)), (True, 76, [True], 1))
-        self.cal.toggle_fold()
-        self.assertEqual((self.cal.folded, self.cal.need_height(), self.folds, len(self.resized)),
-                         (False, 196, [True, False], 2))
+    def test_unknown_fold_values_open_fully(self):
+        for bad in (3, -1, None, "접힘", [1]):
+            self.assertEqual(self.make([], fold=bad).level, 0)
 
-    def test_folded_shows_only_this_week_including_other_month(self):
+    def test_fold_more_and_less_step_by_step(self):
+        self.cal.fold_more()
+        self.assertEqual((self.cal.level, self.cal.need_height(), self.levels, len(self.resized)), (1, 76, [1], 1))
+        self.cal.fold_more()
+        self.assertEqual((self.cal.level, self.cal.need_height(), self.levels, len(self.resized)), (2, 28, [1, 2], 2))
+        self.cal.fold_more()                                              # 더는 접을 수 없다
+        self.assertEqual((self.cal.level, self.levels, len(self.resized)), (2, [1, 2], 2))
+        self.cal.fold_less()
+        self.assertEqual((self.cal.level, self.cal.need_height()), (1, 76))
+        self.cal.fold_less()
+        self.cal.fold_less()
+        self.assertEqual((self.cal.level, self.cal.need_height(), self.levels), (0, 196, [1, 2, 1, 0]))
+
+    def test_two_buttons_fold_and_unfold(self):
+        y = C.HEAD_H // 2
+        self.click(self.DOWN, y)                                          # 펼친 채로는 ▾ 가 눌리지 않는다
+        self.assertEqual(self.cal.level, 0)
+        self.click(self.UP, y)
+        self.assertEqual(self.cal.level, 1)
+        self.click(self.UP, y)
+        self.assertEqual(self.cal.level, 2)
+        self.click(self.UP, y)
+        self.assertEqual(self.cal.level, 2)
+        self.click(self.DOWN, y)
+        self.assertEqual(self.cal.level, 1)
+        self.click(self.DOWN, y)
+        self.assertEqual((self.cal.level, self.cal.month, self.resized), (0, date(2026, 12, 1), [1, 1, 1, 1]))
+
+    def test_buttons_dim_at_the_limits(self):
+        self.assertEqual((self.fill("fold-up"), self.fill("fold-down")), (C.GREEN, C.DIM))
+        self.cal.fold_more()
+        self.assertEqual((self.fill("fold-up"), self.fill("fold-down")), (C.GREEN, C.GREEN))
+        self.cal.fold_more()
+        self.assertEqual((self.fill("fold-up"), self.fill("fold-down")), (C.DIM, C.GREEN))
+
+    def test_arrow_and_title_zones_are_unchanged(self):
+        y = C.HEAD_H // 2
+        self.click(390, y)                                                # ▶
+        self.assertEqual(self.cal.month, date(2027, 1, 1))
+        self.click(10, y)
+        self.click(10, y)
+        self.assertEqual(self.cal.month, date(2026, 11, 1))
+        self.click(200, y)                                                # 제목 → 이번 달
+        self.assertEqual(self.cal.month, date(2026, 12, 1))
+
+    # 첫 단계: 이번 주 한 줄
+    def test_week_row_shows_only_this_week_including_other_month(self):
         self.cal = self.make([{"id": "a", "date": "2026-11-29", "text": "지난달 끝", "color": "red"},
                               {"id": "b", "date": "2026-12-03", "text": "이번 주"},
-                              {"id": "c", "date": "2026-12-15", "text": "다음 주들"}], folded=True)
+                              {"id": "c", "date": "2026-12-15", "text": "다음 주들"}], fold=1)
         self.assertEqual(self.dots(), ["2026-11-29", "2026-12-03"])
-        self.assertEqual(self.cal.canvas.itemcget(self.cal.canvas.find_withtag("dot-2026-11-29")[0], "fill"), C.SUN)
+        self.assertEqual(self.fill("dot-2026-11-29"), C.SUN)
         self.assertIsNone(self.cal.cell_center(date(2026, 12, 6)))
         self.assertEqual(self.cal.day_at(*self.cal.cell_center(date(2026, 11, 29))), date(2026, 11, 29))
         self.assertEqual(self.cal.day_at(*self.cal.cell_center(date(2026, 12, 5))), date(2026, 12, 5))
 
-    def test_arrows_move_by_week_when_folded(self):
-        self.cal = self.make([], folded=True)
+    def test_week_row_arrows_move_by_week(self):
+        self.cal = self.make([], fold=1)
         y = C.HEAD_H // 2
         self.click(390, y)                                                # ▶
         self.assertEqual(self.cal.week, date(2026, 12, 6))
@@ -802,59 +853,66 @@ class FoldWeek(StripBase):
         self.cal.canvas.event_generate("<MouseWheel>", delta=-120)
         self.assertEqual(self.cal.week, date(2026, 12, 6))
 
-    def test_toggle_button_and_title(self):
-        y = C.HEAD_H // 2
-        x = 400 - C.ARROW_W - 16
-        self.click(x, y)                                                  # 접기 단추
-        self.assertTrue(self.cal.folded)
-        self.assertEqual(self.cal.canvas.itemcget("title", "text"), "2026년 12월")
-        self.click(x, y)
-        self.assertFalse(self.cal.folded)
-        self.assertEqual(self.cal.month, date(2026, 12, 1))
-        self.assertEqual(self.resized, [1, 1])
-        self.click(10, y)                                                 # 화살표 칸은 그대로 달을 넘긴다
-        self.assertEqual(self.cal.month, date(2026, 11, 1))
-
-    def test_expand_returns_to_the_month_of_the_shown_week(self):
-        self.cal.toggle_fold()
-        for _ in range(5):
-            self.cal.go(1)                                                # 2027-01-03 주
-        self.cal.toggle_fold()
-        self.assertEqual(self.cal.month, date(2027, 1, 1))
-
-    def test_fold_goes_to_this_week_even_after_browsing_months(self):
-        self.cal.go(3)
-        self.cal.toggle_fold()
-        self.assertEqual(self.cal.week, date(2026, 11, 29))
-
-    def test_week_title_uses_the_middle_of_the_week(self):
-        self.cal = self.make([], folded=True)
+    def test_week_row_title_uses_the_middle_of_the_week(self):
+        self.cal = self.make([], fold=1)
         self.cal.go(-1)                                                   # 11/22 ~ 11/28
-        self.assertEqual(self.cal.canvas.itemcget("title", "text"), "2026년 11월")
+        self.assertEqual(self.title(), "2026년 11월")
 
-    def test_midnight_follows_only_the_current_week(self):
-        self.cal = self.make([], folded=True)
-        self.cal.tick(date(2026, 12, 6))
-        self.assertEqual((self.cal.week, self.cal.today), (date(2026, 12, 6), date(2026, 12, 6)))
-        self.cal.go(-3)
-        self.cal.tick(date(2026, 12, 7))
-        self.assertEqual(self.cal.week, date(2026, 11, 15))
-
-    def test_clicking_a_day_works_when_folded(self):
-        self.cal = self.make([], folded=True)
+    def test_clicking_a_day_works_in_the_week_row(self):
+        self.cal = self.make([], fold=1)
         picked = []
         self.cal.open_day = lambda day, at=None, beside=None: picked.append(day)
         self.click(*self.cal.cell_center(self.D))
         self.assertEqual(picked, [self.D])
 
     def test_week_never_leaves_the_supported_range(self):
-        self.cal = self.make([], folded=True)
+        self.cal = self.make([], fold=1)
         for _ in range(5):
             self.cal.go(-100000)
         self.assertGreaterEqual(self.cal.week, date(1899, 12, 31))
         for _ in range(5):
             self.cal.go(100000)
         self.assertLessEqual(self.cal.week, date(2100, 12, 31))
+
+    # 둘째 단계: 머리줄만
+    def test_header_only_has_no_days_and_keeps_the_title(self):
+        self.cal = self.make([{"id": "a", "date": "2026-12-03", "text": "x"}], fold=2)
+        self.assertEqual((self.dots(), self.title()), ([], "2026년 12월"))
+        self.assertIsNone(self.cal.cell_center(self.D))
+        self.click(100, C.HEAD_H + 3)                                     # 머리줄 아래 여백
+        self.assertIsNone(self.cal.popup)
+
+    def test_header_only_arrows_move_months_and_title_returns(self):
+        self.cal = self.make([], fold=2)
+        y = C.HEAD_H // 2
+        self.click(390, y)
+        self.assertEqual((self.cal.month, self.title()), (date(2027, 1, 1), "2027년 1월"))
+        self.click(200, y)
+        self.assertEqual((self.cal.month, self.title()), (date(2026, 12, 1), "2026년 12월"))
+
+    def test_levels_remember_the_right_place(self):
+        self.cal.go(3)                                                    # 2027-03 을 보다가
+        self.cal.fold_more()
+        self.assertEqual(self.cal.week, date(2026, 11, 29))               # 한 줄은 늘 이번 주
+        self.cal.go(5)                                                    # 2027-01-03 주
+        self.cal.fold_more()
+        self.assertEqual((self.cal.month, self.title()), (date(2027, 1, 1), "2027년 1월"))
+        self.cal.fold_less()
+        self.assertEqual(self.cal.week, date(2026, 11, 29))               # 다시 한 줄이면 이번 주
+        self.cal.go(5)
+        self.cal.fold_less()
+        self.assertEqual(self.cal.month, date(2027, 1, 1))                # 펼치면 보던 주가 든 달
+
+    def test_midnight_follows_only_what_was_current(self):
+        self.cal = self.make([], fold=1)
+        self.cal.tick(date(2026, 12, 6))
+        self.assertEqual((self.cal.week, self.cal.today), (date(2026, 12, 6), date(2026, 12, 6)))
+        self.cal.go(-3)
+        self.cal.tick(date(2026, 12, 7))
+        self.assertEqual(self.cal.week, date(2026, 11, 15))
+        self.cal = self.make([], fold=2)                                  # 머리줄만일 때는 달을 따라간다
+        self.cal.tick(date(2027, 1, 2))
+        self.assertEqual(self.cal.month, date(2027, 1, 1))
 
 
 if __name__ == "__main__":

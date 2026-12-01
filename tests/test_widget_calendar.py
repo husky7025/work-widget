@@ -67,33 +67,38 @@ class Calendar(unittest.TestCase):
         w.fold()
         self.assertIsNone(w.cal.popup)
 
-    def test_fold_state_is_kept_and_changes_height(self):
-        w = self.make(cal_on=True, cal_fold=True)
-        self.assertTrue(w.cal.folded)
-        self.assertEqual(w.base_h, self.W.SIZE_H + w.cal.need_height() + self.W.px(4))
-        full = self.W.SIZE_H + self.W.px(4) + self.W.px(22 + 18 + 30 + 6)
-        self.assertEqual(w.base_h, full)                                    # 한 줄짜리 높이
-        w.cal.toggle_fold()
+    def test_fold_level_is_kept_and_changes_height(self):
+        W = harness.load()
+        row, head = W.px(22 + 18 + 30 + 6), W.px(22 + 6)
+        for level, extra in ((1, row), (2, head)):
+            w = self.make(cal_on=True, cal_fold=level)
+            self.assertEqual((w.cal.level, w.base_h), (level, W.SIZE_H + W.px(4) + extra))
+        w = self.make(cal_on=True, cal_fold=1)
+        w.cal.fold_more()
         w.root.update_idletasks()
-        self.assertFalse(self.W.K.load_state()["cal_fold"])
-        self.assertGreater(w.base_h, full)
-        w.cal.toggle_fold()
-        self.assertTrue(self.W.K.load_state()["cal_fold"])
+        self.assertEqual((self.W.K.load_state()["cal_fold"], w.base_h), (2, self.W.SIZE_H + self.W.px(4) + head))
+        w.cal.fold_less()
+        w.cal.fold_less()
+        self.assertEqual(self.W.K.load_state()["cal_fold"], 0)
+        self.assertEqual(w.base_h, self.W.SIZE_H + self.W.px(4) + w.cal.need_height())
 
-    def test_fold_default_is_open_and_broken_value_is_open(self):
-        self.assertFalse(self.make(cal_on=True).cal.folded)
-        w = self.make(cal_on=True, cal_fold="접힘")
-        self.assertFalse(w.cal.folded)
+    def test_fold_default_and_broken_values_open_fully(self):
+        self.assertEqual(self.make(cal_on=True).cal.level, 0)
+        for bad in ("접힘", 7, None, [1]):
+            self.assertEqual(self.make(cal_on=True, cal_fold=bad).cal.level, 0)
 
-    def test_fold_save_failure_does_not_break_the_toggle(self):
+    def test_old_bool_fold_value_still_reads(self):
+        self.assertEqual(self.make(cal_on=True, cal_fold=True).cal.level, 1)       # 미리보기 때 저장한 값
+
+    def test_fold_save_failure_does_not_break_folding(self):
         w = self.make(cal_on=True)
         orig = self.W.K.save_state
         def boom(**kw):
             raise ValueError("비밀")
         self.W.K.save_state = boom
         self.addCleanup(setattr, self.W.K, "save_state", orig)
-        w.cal.toggle_fold()
-        self.assertTrue(w.cal.folded)                                       # 저장 실패는 접기를 막지 않는다
+        w.cal.fold_more()
+        self.assertEqual(w.cal.level, 1)                                    # 저장 실패는 접기를 막지 않는다
         log = self.W.K.LOG.read_text(encoding="utf-8")
         self.assertIn("ValueError", log)
         self.assertNotIn("비밀", log)

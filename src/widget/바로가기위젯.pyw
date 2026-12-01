@@ -1047,17 +1047,17 @@ class Widget:
                                     memos=lambda: self.memo_strip.memos if self.memo_strip is not None and self.memo_var.get() else [],
                                     open_memo=lambda mid: self.memo_strip.open(mid, flash=True),
                                     on_resize=lambda: self.cal_on() and self.apply_clock(save=False),   # 주 수가 바뀌면 위젯 높이도
-                                    folded=st.get("cal_fold") is True, on_fold=self.save_cal_fold)
+                                    fold=st.get("cal_fold"), on_fold=self.save_cal_fold)
         except Exception as e:
             K.log_line("업무위젯 달력 만들기 오류 %s" % type(e).__name__)
             self.cal = None
             return
         self.apply_cal(save=False)
 
-    def save_cal_fold(self, folded):
-        """달력을 접었는지 기억. 저장이 안 돼도 접고 펼치는 것은 막지 않는다."""
+    def save_cal_fold(self, level):
+        """달력을 얼마나 접었는지(0 펼침 · 1 한 줄 · 2 머리줄만) 기억. 저장이 안 돼도 접고 펼치는 것은 막지 않는다."""
         try:
-            K.save_state(cal_fold=bool(folded))
+            K.save_state(cal_fold=int(level))
         except Exception as e:
             K.log_line("업무위젯 달력 접기 저장 오류 %s" % type(e).__name__)
 
