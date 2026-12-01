@@ -66,7 +66,13 @@ class StripBase(unittest.TestCase):
         self.cal = self.make([])
 
     def tearDown(self):
+        self.cancel_timers()
         self.root.destroy()
+
+    def cancel_timers(self):
+        """카드 창이 걸어 둔 예약을 없앤다 — 남으면 뒤에 이벤트를 돌릴 때 «invalid command name» 이 찍힌다."""
+        for i in self.root.tk.splitlist(self.root.tk.call("after", "info")):
+            self.root.tk.call("after", "cancel", i)      # after_cancel 은 명령까지 지워 창을 닫을 때 오류가 난다
 
     def save(self, ev):
         if self.save_fails:
@@ -138,11 +144,18 @@ class Input(StripBase):
 
     def test_day_click_opens_that_day_only(self):
         picked = []
-        self.cal.open_day = picked.append
+        self.cal.open_day = lambda day, at=None: picked.append(day)
         self.click(*self.cal.cell_center(date(2026, 12, 15)))
         self.click(10, C.HEAD_H + C.DOW_H + 5)                             # 12월 첫 주의 빈 칸
         self.click(200, C.HEAD_H + 5)                                      # 요일 줄
         self.assertEqual(picked, [date(2026, 12, 15)])
+
+    def test_day_click_passes_spot_just_below(self):
+        spots = []
+        self.cal.open_day = lambda day, at=None: spots.append(at)
+        x, y = self.cal.cell_center(date(2026, 12, 15))
+        self.cal.canvas.event_generate("<Button-1>", x=x, y=y, rootx=500, rooty=300)
+        self.assertEqual(spots, [(500, 312)])
 
     def test_wheel_moves_month(self):
         self.cal.canvas.event_generate("<MouseWheel>", delta=-120)
@@ -159,6 +172,297 @@ class Input(StripBase):
         self.assertEqual((int(self.cal.canvas.cget("height")), seen), (164, []))     # 만들 때는 부르지 않는다
         self.cal.go(1)
         self.assertEqual(seen, [188])
+
+
+class Events(StripBase):
+    D = date(2026, 12, 5)
+
+    def test_add_edit_remove(self):
+        self.assertTrue(self.cal.add_event(self.D, "상담"))
+        eid = self.cal.events[0]["id"]
+        self.assertEqual(self.dots(), ["2026-12-05"])
+        self.assertTrue(self.cal.edit_event(eid, "학부모 상담"))
+        self.assertEqual(self.saved[-1][0]["text"], "학부모 상담")
+        self.assertFalse(self.cal.edit_event(eid, "  "))
+        self.assertTrue(self.cal.remove_event(eid))
+        self.assertEqual((self.cal.events, self.saved[-1], self.dots()), ([], [], []))
+
+    def test_edit_cleans_text_and_keeps_id_date_order(self):
+        self.cal.add_event(self.D, "가")
+        self.cal.add_event(self.D, "나")
+        first, second = [dict(e) for e in self.cal.events]
+        self.assertTrue(self.cal.edit_event(first["id"], "  학부모\n상담  " + "다" * 200))
+        text = ("학부모 상담 " + "다" * 200)[:C.TEXT_MAX]
+        self.assertEqual(self.cal.events, [dict(first, text=text), second])
+
+    def test_unknown_id_saves_nothing(self):
+        self.assertFalse(self.cal.edit_event("없음", "글"))
+        self.assertFalse(self.cal.remove_event("없음"))
+        self.assertEqual(self.saved, [])
+
+    def test_day_limit(self):
+        for i in range(C.DAY_MAX):
+            self.assertTrue(self.cal.add_event(self.D, str(i)))
+        self.assertFalse(self.cal.add_event(self.D, "하나 더"))
+        self.assertTrue(self.cal.add_event(date(2026, 12, 6), "다른 날"))
+
+    def test_save_failure_keeps_text_and_shows_error(self):
+        self.cal.open_day(self.D)
+        self.save_fails = True
+        self.cal.popup.entry.insert(0, "상담")
+        self.cal.submit()
+        self.assertEqual((self.cal.events, self.dots(), self.cal.popup.entry.get()), ([], [], "상담"))
+        self.assertIn("저장하지 못했", self.cal.popup.msg.cget("text"))
+
+    def test_popup_submit_edit_delete(self):
+        self.cal.open_day(self.D)
+        self.cal.popup.entry.insert(0, "상담")
+        self.cal.submit()
+        self.assertEqual(self.cal.popup.entry.get(), "")
+        eid = self.cal.events[0]["id"]
+        self.cal.begin_edit(eid)
+        self.assertEqual(self.cal.popup.entry.get(), "상담")
+        self.cal.popup.entry.insert("end", " 2")
+        self.cal.submit()
+        self.assertEqual([e["text"] for e in self.cal.events], ["상담 2"])
+        self.cal.confirm = lambda *a: False
+        self.cal.ask_delete(eid)
+        self.assertEqual(len(self.cal.events), 1)
+        self.cal.confirm = lambda *a: True
+        self.cal.ask_delete(eid)
+        self.assertEqual(self.cal.events, [])
+
+    def test_single_popup_and_memo(self):
+        self.cal.open_day(self.D)
+        first = self.cal.popup
+        self.cal.open_day(date(2026, 12, 6))
+        self.assertFalse(first.winfo_exists())
+        self.assertIs(self.cal.popup.master, self.root)       # 위젯 창의 직속이어야 자동 접기가 막힌다
+        self.cal.pick_memo("m1")
+        self.assertEqual((self.opened, self.cal.popup), (["m1"], None))
+
+
+class Popup(StripBase):
+    D = date(2026, 12, 5)
+    HINT_TEXT = "일정 적고 Enter"
+    FULL = "하루에 10개까지 넣을 수 있어요"
+    SAVE_FAIL = "일정을 저장하지 못했어요. 다시 Enter 를 눌러 주세요"
+
+    def setUp(self):
+        super().setUp()
+        self.cal.confirm = lambda *a: self.fail("확인 창을 부르면 안 된다")      # 시험이 확인 창에서 멈추지 않게
+
+    def type(self, text):
+        e = self.cal.popup.entry
+        e.delete(0, "end")
+        e.insert(0, text)
+
+    def msg(self):
+        return self.cal.popup.msg.cget("text")
+
+    def labels(self, w=None):
+        for c in (w or self.cal.popup).winfo_children():
+            if isinstance(c, tk.Label):
+                yield c
+            yield from self.labels(c)
+
+    def rows(self):
+        return [l.cget("text") for l in self.labels(self.cal.popup.box)]
+
+    def press(self, label):
+        label.winfo_id()
+        label.event_generate("<Button-1>")
+
+    def add(self, *texts):
+        for t in texts:
+            self.assertTrue(self.cal.add_event(self.D, t))
+        return [e["id"] for e in self.cal.events]
+
+    def test_title_hint_and_rows(self):
+        self.memos = [{"id": "m1", "title": "성적 입력", "alarm": "2026-12-05T15:30", "fired": True},
+                      {"id": "m2", "title": "다른 날", "alarm": "2026-12-06T09:00"}]
+        self.add("학부모 상담")
+        self.cal.add_event(date(2026, 12, 6), "회의")
+        self.cal.open_day(self.D)
+        self.assertEqual(self.cal.popup.day, self.D)
+        self.assertIn("12/5(토)", [l.cget("text").split()[-1] for l in self.labels()])
+        self.assertEqual(self.rows(), ["✕", "· 학부모 상담", "⏰ 15:30 메모 «성적 입력»"])
+        self.assertEqual(self.msg(), self.HINT_TEXT)
+
+    def test_past_day_can_be_edited(self):
+        self.cal.open_day(date(2026, 11, 3))
+        self.type("지난 일")
+        self.cal.submit()
+        self.assertEqual([(e["date"], e["text"]) for e in self.cal.events], [("2026-11-03", "지난 일")])
+
+    def test_row_clicks(self):
+        self.add("상담")
+        self.memos = [{"id": "m1", "title": "x", "alarm": "2026-12-05T09:00"}]
+        self.cal.open_day(self.D)
+        find = lambda start: next(l for l in self.labels(self.cal.popup.box) if l.cget("text").startswith(start))
+        self.press(find("· "))
+        self.assertEqual(self.cal.popup.entry.get(), "상담")
+        asked = []
+        self.cal.confirm = lambda parent, message: asked.append((parent, message)) or False
+        self.press(find("✕"))
+        self.assertEqual((len(asked), len(self.cal.events)), (1, 1))
+        self.assertIs(asked[0][0], self.cal.popup)
+        self.assertIn("상담", asked[0][1])
+        self.press(find("⏰"))
+        self.assertEqual((self.opened, self.cal.popup), (["m1"], None))
+
+    def test_blank_is_ignored_without_message(self):
+        ids = self.add("상담")
+        self.cal.open_day(self.D)
+        self.type("   ")
+        self.cal.submit()
+        self.assertEqual((len(self.saved), self.msg()), (1, self.HINT_TEXT))
+        self.cal.begin_edit(ids[0])
+        self.type("")
+        self.cal.submit()
+        self.assertEqual((len(self.saved), self.msg()), (1, self.HINT_TEXT))
+        self.type("새 글")                                          # 지우고 다시 적어도 고치는 중
+        self.cal.submit()
+        self.assertEqual([e["text"] for e in self.cal.events], ["새 글"])
+
+    def test_limit_message_and_edit_still_allowed(self):
+        ids = self.add(*[str(i) for i in range(C.DAY_MAX)])
+        self.cal.open_day(self.D)
+        self.type("하나 더")
+        self.cal.submit()
+        self.assertEqual((self.msg(), self.cal.popup.entry.get(), len(self.cal.events)), (self.FULL, "하나 더", C.DAY_MAX))
+        self.cal.begin_edit(ids[0])
+        self.type("고침")
+        self.cal.submit()
+        self.assertEqual((self.cal.events[0]["text"], self.msg()), ("고침", self.HINT_TEXT))
+
+    def test_failed_edit_keeps_text_and_list(self):
+        ids = self.add("상담")
+        self.cal.open_day(self.D)
+        self.cal.begin_edit(ids[0])
+        self.type("바꾼 글")
+        self.save_fails = True
+        self.cal.submit()
+        self.assertEqual((self.cal.popup.entry.get(), self.msg()), ("바꾼 글", self.SAVE_FAIL))
+        self.assertEqual(([e["text"] for e in self.cal.events], self.rows()), (["상담"], ["✕", "· 상담"]))
+        self.save_fails = False
+        self.cal.submit()                                            # 다시 Enter → 새 일정이 아니라 고치기
+        self.assertEqual(([e["text"] for e in self.cal.events], self.msg()), (["바꾼 글"], self.HINT_TEXT))
+
+    def test_failed_delete_keeps_text_and_list(self):
+        ids = self.add("상담")
+        self.cal.open_day(self.D)
+        self.type("적던 글")
+        self.cal.confirm = lambda *a: True
+        self.save_fails = True
+        self.cal.ask_delete(ids[0])
+        self.assertEqual((self.cal.popup.entry.get(), self.dots(), self.rows()),
+                         ("적던 글", ["2026-12-05"], ["✕", "· 상담"]))
+        self.assertIn("저장하지 못했", self.msg())
+        self.assertNotEqual(self.msg(), self.FULL)
+        self.save_fails = False
+        self.cal.ask_delete(ids[0])
+        self.assertEqual((self.cal.events, self.rows(), self.msg()), ([], [], self.HINT_TEXT))
+        self.assertEqual(self.cal.popup.entry.get(), "적던 글")
+
+    def test_deleting_edited_event_clears_entry(self):
+        ids = self.add("상담")
+        self.cal.open_day(self.D)
+        self.cal.begin_edit(ids[0])
+        self.cal.confirm = lambda *a: True
+        self.cal.ask_delete(ids[0])
+        self.assertEqual(self.cal.popup.entry.get(), "")
+        self.type("새 일정")
+        self.cal.submit()
+        self.assertEqual([e["text"] for e in self.cal.events], ["새 일정"])
+
+    def test_redraw_rebuilds_list_only(self):
+        self.cal.open_day(self.D)
+        d, entry = self.cal.popup, self.cal.popup.entry
+        self.type("적던 글")
+        self.memos = [{"id": "m1", "title": "x", "alarm": "2026-12-05T09:00"}]
+        self.cal.redraw()
+        self.assertEqual(self.rows(), ["⏰ 09:00 메모 «x»"])
+        self.cancel_timers()
+        d.update_idletasks()
+        tall = d.box.winfo_reqheight()
+        self.memos = []
+        self.cal.redraw()
+        self.cal.popup.update_idletasks()
+        self.assertEqual(self.rows(), [])
+        self.assertLess(self.cal.popup.box.winfo_reqheight(), tall)     # 비면 목록 자리도 줄어든다
+        self.assertEqual((self.cal.popup, self.cal.popup.entry, entry.get()), (d, entry, "적던 글"))
+
+    def test_same_day_keeps_popup(self):
+        self.cal.open_day(self.D)
+        first = self.cal.popup
+        self.type("적던 글")
+        self.cal.open_day(self.D)
+        self.assertIs(self.cal.popup, first)
+        self.assertEqual(first.entry.get(), "적던 글")
+
+    def test_close_by_x_escape_and_call(self):
+        self.cal.open_day(self.D)
+        self.press(next(l for l in self.labels() if l.cget("text") == "✕"))
+        self.assertIsNone(self.cal.popup)
+        self.cal.open_day(self.D)
+        d = self.cal.popup
+        d.entry.focus_force()
+        self.cancel_timers()
+        d.update()
+        d.entry.event_generate("<Escape>")
+        self.assertEqual((self.cal.popup, d.winfo_exists()), (None, 0))
+        self.cal.open_day(self.D)
+        self.cal.close_popup()
+        self.cal.close_popup()                                       # 닫혀 있어도 괜찮다
+        self.assertIsNone(self.cal.popup)
+        self.cal.submit()
+        self.cal.begin_edit("없음")
+        self.cal.ask_delete("없음")
+
+    def test_entry_click_takes_keyboard(self):
+        self.cal.open_day(self.D)
+        d, calls = self.cal.popup, []
+        d.focus_force = lambda: calls.append("창")
+        d.entry.focus_set = lambda: calls.append("칸")
+        self.press(d.entry)
+        self.assertEqual(calls, ["창", "칸"])
+
+    def test_popup_closed_while_asking(self):
+        ids = self.add("상담")
+        self.cal.open_day(self.D)
+        self.cal.confirm = lambda *a: self.cal.close_popup() or True
+        self.cal.ask_delete(ids[0])
+        self.assertEqual((self.cal.events, self.cal.popup), ([], None))
+
+    def test_other_day_opened_while_asking(self):
+        ids = self.add("상담")
+        self.cal.open_day(self.D)
+
+        def switch(*a):
+            self.cal.open_day(date(2026, 12, 6))
+            self.type("다른 날 글")
+            return True
+
+        self.cal.confirm = switch
+        self.cal.ask_delete(ids[0])
+        self.assertEqual((self.cal.events, self.cal.popup.entry.get()), ([], "다른 날 글"))
+
+    def test_strip_destroyed_while_asking(self):
+        ids = self.add("상담")
+        self.cal.open_day(self.D)
+        self.cal.confirm = lambda *a: self.cal.destroy() or True
+        self.cal.ask_delete(ids[0])
+        self.assertEqual(len(self.saved), 1)                          # 없어진 달력은 저장하지 않는다
+
+    def test_default_confirm_uses_ask_yesno(self):
+        del self.cal.confirm
+        seen = []
+        real = C.ask_yesno
+        C.ask_yesno = lambda master, *a, **k: seen.append((master, a[-1])) or True
+        self.addCleanup(setattr, C, "ask_yesno", real)
+        self.assertTrue(self.cal.confirm(self.root, "지울까요?"))
+        self.assertEqual(seen, [(self.root, "지울까요?")])
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ import tkinter as tk
 import uuid
 from datetime import date
 
-from postit import alarm_dt, memo_name
+from postit import INK, NEUTRAL, alarm_dt, ask_yesno, card_show, card_window, date_label, memo_name
 
 # 100% 크기 기준 높이 (그릴 때 px() 를 거친다)
 HEAD_H, DOW_H, ROW_H, FOOT_H = 22, 16, 24, 6     # 머리줄 · 요일 줄 · 주 한 줄 · 아래 여백
@@ -20,6 +20,12 @@ SIDE, ARROW_W = 4, 32  # 날짜 칸 좌우 여백 · ◀ ▶ 를 누를 수 있�
 
 CARD, EDGE = "#ffffff", "#e4e0d8"                                # 위젯 타일과 같은 바탕·테두리
 SUN, SAT, DAY, GREEN = "#c82014", "#1f5fbf", "#212121", "#00754A"
+
+# 날짜 창 안내 글
+ENTRY_HINT = "일정 적고 Enter"
+MSG_FULL = "하루에 %d개까지 넣을 수 있어요" % DAY_MAX
+MSG_SAVE = "일정을 저장하지 못했어요. 다시 Enter 를 눌러 주세요"
+MSG_DELETE = "지운 결과를 저장하지 못했어요. 다시 ✕ 를 눌러 주세요"
 
 
 # ── 달·크기 ──
@@ -105,6 +111,7 @@ class CalStrip(tk.Frame):
         self._save, self._memos, self._open_memo, self._on_resize = save, memos, open_memo, on_resize
         self.today = today or date.today()
         self.month = self.today.replace(day=1)                    # 보는 달의 1일
+        self.popup = None                                         # 열려 있는 날짜 창 (한 번에 하나)
         self.canvas = tk.Canvas(self, width=width, height=self.need_height(), bg=CARD, bd=0, highlightthickness=0)
         self.canvas.pack()
         self.canvas.bind("<Button-1>", self._click)
@@ -191,6 +198,8 @@ class CalStrip(tk.Frame):
                 if key in marked:                                  # 몇 건이든 점은 하나
                     r, dy = max(1, px(2)), y + px(7)
                     c.create_oval(x - r, dy - r, x + r, dy + r, fill=GREEN, outline="", tags=("dot", "dot-" + key))
+        if self.popup is not None:
+            self._fill_popup()
         if resized:
             self._on_resize()
 
@@ -200,7 +209,7 @@ class CalStrip(tk.Frame):
         if e.y >= px(HEAD_H):
             day = self.day_at(e.x, e.y)
             if day:
-                self.open_day(day)
+                self.open_day(day, at=(e.x_root, e.y_root + px(12)))      # 누른 곳 바로 아래
         elif e.x < px(ARROW_W):
             self.go(-1)
         elif e.x >= self.cal_w - px(ARROW_W):
@@ -210,5 +219,160 @@ class CalStrip(tk.Frame):
             if x1 <= e.x <= x2:
                 self.go_today()
 
-    def open_day(self, day):
-        """날짜 창 열기 (아직 없음)"""
+    # 일정 바꾸기
+    def _find(self, eid):
+        return next((e for e in self.events if e["id"] == eid), None)
+
+    def _commit(self, events):
+        """저장에 성공한 뒤에만 목록을 바꾸고 다시 그린다. 저장에 실패하면 False."""
+        try:
+            self._save(events)
+        except Exception:                                  # 기록은 save 쪽에서 한다 (일정 내용은 남기지 않는다)
+            return False
+        self.events = events
+        self.redraw()
+        return True
+
+    def add_event(self, day, text):
+        new = new_event(day, text)
+        if not new or len(events_on(self.events, day)) >= DAY_MAX:
+            return False
+        return self._commit(self.events + [new])
+
+    def edit_event(self, eid, text):
+        old = self._find(eid)
+        new = old and new_event(date.fromisoformat(old["date"]), text)    # 새 일정과 같은 방식으로 글을 다듬는다
+        if not new:
+            return False
+        return self._commit([dict(e, text=new["text"]) if e["id"] == eid else e for e in self.events])
+
+    def remove_event(self, eid):
+        if not self._find(eid):
+            return False
+        return self._commit([e for e in self.events if e["id"] != eid])
+
+    # 날짜 창
+    def open_day(self, day, at=None):
+        """day 의 일정·메모 알림 창. at: 띄울 화면 좌표. 같은 날짜가 열려 있으면 앞으로 가져온다."""
+        d = self.popup
+        if d is not None and d.day == day:
+            d.lift()
+        else:
+            self.close_popup()
+            d = self._make_popup(day)
+            card_show(d, self.px, at=at)
+        d.focus_force()
+        d.entry.focus_set()
+
+    def _make_popup(self, day):
+        px, bg = self.px, NEUTRAL["bg"]
+        # 위젯 창의 직속 창이어야 떠 있는 동안 위젯이 자동으로 접히지 않는다
+        d, inner = card_window(self.winfo_toplevel(), px, self.font, date_label(day), NEUTRAL)
+        d.day, d.editing = day, None                       # editing: 고치는 중인 일정 id
+        d.box = tk.Frame(inner, bg=bg)                     # 일정·메모 줄이 들어가는 자리
+        d.box.pack(fill="x", padx=px(10), pady=(px(6), 0))
+        d.entry = tk.Entry(inner, font=self.font(10), width=28)
+        d.entry.pack(fill="x", padx=px(10), pady=(px(6), 0))
+        d.msg = tk.Label(inner, bg=bg, font=self.font(8), wraplength=px(230), justify="left")
+        d.msg.pack(anchor="w", padx=px(10), pady=(px(2), px(8)))
+        d.entry.bind("<Button-1>", lambda e: (d.focus_force(), d.entry.focus_set()), add="+")   # 테두리 없는 창: 누를 때 키보드를 가져온다
+        d.entry.bind("<Return>", lambda e: self.submit())
+        d.bind("<Escape>", lambda e: self.close_popup())
+        d.bind("<Destroy>", lambda e: self._popup_gone(e.widget))          # 머리줄 ✕ 는 창을 바로 없앤다
+        self.popup = d
+        self._say()
+        self._fill_popup()
+        return d
+
+    def _fill_popup(self):
+        """날짜 창의 목록만 다시 만든다 (입력 칸의 글은 그대로)"""
+        d, px, bg = self.popup, self.px, NEUTRAL["bg"]
+        for w in d.box.winfo_children():
+            w.destroy()
+        d.box.configure(height=1)                          # 줄이 하나도 없으면 Tk 가 높이를 스스로 줄이지 않는다
+
+        def line(master, text, click, side="top", fg=INK):
+            lb = tk.Label(master, text=text, bg=bg, fg=fg, font=self.font(9), cursor="hand2", justify="left",
+                          anchor="nw", wraplength=px(210), pady=px(1))
+            lb.pack(side=side, fill="x", anchor="n", expand=side == "left")
+            lb.bind("<Button-1>", lambda e: click())
+
+        for ev in events_on(self.events, d.day):
+            row = tk.Frame(d.box, bg=bg)
+            row.pack(fill="x")
+            # ✕ 를 먼저 붙여야 긴 글에 밀리지 않는다
+            line(row, "✕", lambda k=ev["id"]: self.ask_delete(k), side="right", fg="#5c5c5c")
+            line(row, "· " + ev["text"], lambda k=ev["id"]: self.begin_edit(k), side="left")
+        for mid, at, name in memo_marks(self._memos()).get(d.day, []):
+            line(d.box, "⏰ %s 메모 «%s»" % (at, name), lambda k=mid: self.pick_memo(k))
+
+    def _popup_gone(self, widget):
+        if widget is self.popup:
+            self.popup = None
+
+    def close_popup(self):
+        d, self.popup = self.popup, None
+        if d is not None:
+            d.destroy()
+
+    def _say(self, error=None):
+        """입력 칸 아래 글: 오류가 없으면 쓰는 법"""
+        self.popup.msg.configure(text=error or ENTRY_HINT, fg=SUN if error else "#6b6b6b")
+
+    def _put_entry(self, text="", editing=None):
+        d = self.popup
+        d.editing = editing
+        d.entry.delete(0, "end")
+        d.entry.insert(0, text)
+        self._say()
+
+    def submit(self):
+        """입력 칸 Enter: 새 일정 넣기 또는 고치던 일정 바꾸기. 안 되면 글을 남기고 까닭을 알린다."""
+        d = self.popup
+        if d is None or not d.entry.get().strip():
+            return
+        text = d.entry.get()
+        if d.editing is None and len(events_on(self.events, d.day)) >= DAY_MAX:
+            self._say(MSG_FULL)
+        elif self.edit_event(d.editing, text) if d.editing else self.add_event(d.day, text):
+            self._put_entry()
+        else:
+            self._say(MSG_SAVE)
+
+    def begin_edit(self, eid):
+        """일정 글을 입력 칸으로 불러온다"""
+        old = self._find(eid)
+        if self.popup is None or old is None:
+            return
+        self._put_entry(old["text"], eid)
+        self.popup.focus_force()
+        self.popup.entry.focus_set()
+
+    def confirm(self, parent, message):
+        return ask_yesno(parent, self.px, self.font, "🗑 일정 지우기", message, yes="지우기", no="취소", warn=True)
+
+    def ask_delete(self, eid):
+        old = self._find(eid)
+        if self.popup is None or old is None:
+            return
+        if not self.confirm(self.popup, "«%s» 일정을 지울까요?" % old["text"]):
+            return
+        try:                                               # 묻는 동안 달력이 없어졌으면 아무것도 하지 않는다
+            if not self.winfo_exists():
+                return
+        except tk.TclError:                                # 프로그램이 끝나는 중
+            return
+        done = self.remove_event(eid)
+        d = self.popup                                     # 묻는 동안 창이 닫혔거나 다른 날짜로 바뀌었을 수 있다
+        if d is None:
+            return
+        if not done and self._find(eid):
+            self._say(MSG_DELETE)
+        elif d.editing == eid:                             # 고치던 일정을 지웠으면 입력 칸도 비운다
+            self._put_entry()
+        else:
+            self._say()
+
+    def pick_memo(self, mid):
+        self.close_popup()
+        self._open_memo(mid)
