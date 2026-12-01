@@ -62,14 +62,14 @@ class StripBase(unittest.TestCase):
         self.root = tk.Tk()
         self.root.withdraw()
         self.saved, self.opened, self.resized, self.memos = [], [], [], []
-        self.fail = False
+        self.save_fails = False
         self.cal = self.make([])
 
     def tearDown(self):
         self.root.destroy()
 
     def save(self, ev):
-        if self.fail:
+        if self.save_fails:
             raise OSError("disk")
         self.saved.append([dict(e) for e in ev])
 
