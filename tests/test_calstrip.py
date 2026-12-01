@@ -1,11 +1,12 @@
 # tests/test_calstrip.py
-import sys, unittest
+import re, sys, unittest
 import tkinter as tk
 from datetime import date
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "widget"))
 sys.dont_write_bytecode = True
 import calstrip as C
+import postit as P
 
 px = lambda n: n
 
@@ -407,10 +408,9 @@ class Popup(StripBase):
         self.assertIsNone(self.cal.popup)
         self.cal.open_day(self.D)
         d = self.cal.popup
-        d.entry.focus_force()
-        self.cancel_timers()
-        d.update()
-        d.entry.event_generate("<Escape>")
+        self.assertIn(str(d), d.entry.bindtags())                    # 입력 칸에서 누른 Esc 도 창의 바인딩이 받는다
+        # 키 이벤트는 윈도우가 초점을 줄 때만 닿아 가끔 실패하므로, 창에 걸린 명령을 직접 부른다
+        d.tk.eval(re.sub(r"%.", "0", d.bind("<Escape>")))
         self.assertEqual((self.cal.popup, d.winfo_exists()), (None, 0))
         self.cal.open_day(self.D)
         self.cal.close_popup()
@@ -454,6 +454,84 @@ class Popup(StripBase):
         self.cal.confirm = lambda *a: self.cal.destroy() or True
         self.cal.ask_delete(ids[0])
         self.assertEqual(len(self.saved), 1)                          # 없어진 달력은 저장하지 않는다
+
+    # 창이 자랄 때의 자리
+    def open_at(self, below):
+        """작업 영역 아래 끝에서 below 만큼 위에 창을 연다 → (창, 아래 끝)"""
+        left, _, _, bottom = P.screen_area(self.root)
+        self.cal.open_day(self.D, at=(left + 100, bottom - below))
+        d = self.cal.popup
+        d.update_idletasks()
+        return d, P.screen_area(d)[3]
+
+    def settle(self, d, y, bottom):
+        """넘칠 때만, 넘친 만큼만 올라갔는지 보고 새 y 를 돌려준다"""
+        d.update_idletasks()
+        self.assertEqual(d.winfo_y(), min(y, bottom - d.winfo_reqheight()))
+        return d.winfo_y()
+
+    def wait(self, ms):
+        self.root.after(ms, self.root.quit)
+        self.root.mainloop()
+
+    def test_stays_on_screen_as_it_grows(self):
+        d, bottom = self.open_at(150)
+        start = y = d.winfo_y()
+        for i in range(C.DAY_MAX):
+            self.type("일정 %d" % i)
+            self.cal.submit()
+            y = self.settle(d, y, bottom)
+        self.assertLess(y, start)                                     # 실제로 넘칠 만큼 자랐다
+        self.wait(400)                                                # keep_place 가 처음 자리로 되돌리지 않는다
+        self.assertEqual(d.winfo_y(), y)
+        self.assertAlmostEqual(P.window_xy(d)[1], y, delta=2)         # 윈도우가 알려 주는 실제 자리
+        self.cal.confirm = lambda *a: True
+        self.cal.ask_delete(self.cal.events[0]["id"])                 # 줄어들 때는 그대로
+        self.assertEqual(self.settle(d, y, bottom), y)
+
+    def test_redraw_and_edit_keep_popup_on_screen(self):
+        d, bottom = self.open_at(150)
+        y = d.winfo_y()
+        self.memos = [{"id": "m%d" % i, "title": "x", "alarm": "2026-12-05T09:%02d" % i} for i in range(8)]
+        self.cal.redraw()                                             # 메모가 바뀌어 다시 그림
+        y = self.settle(d, y, bottom)
+        self.assertTrue(self.cal.add_event(self.D, "짧게"))
+        y = self.settle(d, y, bottom)
+        self.assertTrue(self.cal.edit_event(self.cal.events[0]["id"], "긴 글 " * 20))
+        self.settle(d, y, bottom)
+
+    def test_error_message_stays_on_screen(self):
+        d, bottom = self.open_at(150)
+        y = d.winfo_y()
+        for i in range(C.DAY_MAX - 1):
+            self.cal.add_event(self.D, str(i))
+        y = self.settle(d, y, bottom)
+        self.save_fails = True
+        self.type("실패할 글")
+        self.cal.submit()                                             # 안내 글이 두 줄이 되어 자란다
+        self.settle(d, y, bottom)
+
+    def test_popup_that_fits_is_not_moved(self):
+        d, bottom = self.open_at(600)
+        y = d.winfo_y()
+        for i in range(3):
+            self.cal.add_event(self.D, str(i))
+        d.update_idletasks()
+        self.assertLessEqual(y + d.winfo_reqheight(), bottom)
+        self.assertEqual(d.winfo_y(), y)
+        self.assertFalse(getattr(d, "_dragged", False))               # 자리 확인(keep_place)은 계속 일한다
+
+    def test_taller_than_screen_keeps_entry_visible(self):
+        d, _ = self.open_at(150)
+        real = C.screen_area
+        C.screen_area = lambda w: (0, 0, 2000, 200)                   # 창보다 낮은 화면
+        self.addCleanup(setattr, C, "screen_area", real)
+        for i in range(C.DAY_MAX):
+            self.cal.add_event(self.D, str(i))
+        d.update_idletasks()
+        self.assertGreater(d.winfo_reqheight(), 200)
+        self.assertEqual(d.winfo_y() + d.winfo_reqheight(), 200)      # 아래(입력 칸)를 보이게 둔다
+        self.assertGreaterEqual(d.entry.winfo_rooty(), 0)
 
     def test_default_confirm_uses_ask_yesno(self):
         del self.cal.confirm

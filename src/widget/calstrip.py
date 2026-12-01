@@ -9,7 +9,7 @@ import tkinter as tk
 import uuid
 from datetime import date
 
-from postit import INK, NEUTRAL, alarm_dt, ask_yesno, card_show, card_window, date_label, memo_name
+from postit import INK, NEUTRAL, alarm_dt, ask_yesno, card_show, card_window, date_label, memo_name, screen_area
 
 # 100% 크기 기준 높이 (그릴 때 px() 를 거친다)
 HEAD_H, DOW_H, ROW_H, FOOT_H = 22, 16, 24, 6     # 머리줄 · 요일 줄 · 주 한 줄 · 아래 여백
@@ -200,6 +200,7 @@ class CalStrip(tk.Frame):
                     c.create_oval(x - r, dy - r, x + r, dy + r, fill=GREEN, outline="", tags=("dot", "dot-" + key))
         if self.popup is not None:
             self._fill_popup()
+            self._keep_on_screen()
         if resized:
             self._on_resize()
 
@@ -306,6 +307,19 @@ class CalStrip(tk.Frame):
         for mid, at, name in memo_marks(self._memos()).get(d.day, []):
             line(d.box, "⏰ %s 메모 «%s»" % (at, name), lambda k=mid: self.pick_memo(k))
 
+    def _keep_on_screen(self):
+        """창이 자라 모니터 작업 영역 아래로 넘치면 넘친 만큼만 올린다. 화면보다 큰 창도 아래(입력 칸)가 보이게."""
+        d = self.popup
+        if d is None or not d.winfo_ismapped():            # 처음 띄울 때의 자리는 card_show 가 정한다
+            return
+        d.update_idletasks()
+        y = d.winfo_y()
+        top_y = screen_area(d)[3] - d.winfo_reqheight()    # 아래 끝이 딱 맞는 자리
+        if top_y < y:
+            d._dragged = True                              # 손으로 옮긴 창처럼: keep_place 가 처음 자리로 되돌리지 않는다
+            d.geometry("+%d+%d" % (d.winfo_x(), top_y))
+            d.update_idletasks()
+
     def _popup_gone(self, widget):
         if widget is self.popup:
             self.popup = None
@@ -318,6 +332,7 @@ class CalStrip(tk.Frame):
     def _say(self, error=None):
         """입력 칸 아래 글: 오류가 없으면 쓰는 법"""
         self.popup.msg.configure(text=error or ENTRY_HINT, fg=SUN if error else "#6b6b6b")
+        self._keep_on_screen()                             # 오류 안내는 두 줄이라 창이 자란다
 
     def _put_entry(self, text="", editing=None):
         d = self.popup
