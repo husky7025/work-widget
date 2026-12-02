@@ -873,6 +873,10 @@ class Widget:
         for w in (self.root, self.bgc, bar, self.title_lb, grid, self.status):
             self.bind_drag(w)
 
+        try:                                  # 단추를 마지막으로 끌어 둔 자리 (없으면 None → 접을 때 위젯 오른쪽 위 모서리)
+            self.bub_pos = (int(st["bub_x"]), int(st["bub_y"])) if "bub_x" in st and "bub_y" in st else None
+        except (TypeError, ValueError):
+            self.bub_pos = None
         self.mini = None
         self.folded = False                   # 자동 접기로 작은 단추(self.bubble)가 된 동안 True — 트레이(self.mini)와는 따로
         try:
@@ -3098,8 +3102,12 @@ class Widget:
             self.make_bubble()
         self.paint_bubble()
         self.folded = True
-        # 단추는 접을 때마다 위젯의 오른쪽 위 모서리 자리에 둔다 (펼칠 때도 이 모서리에 맞춰 펼친다)
-        x, y = K.fit_on_screen(self.root.winfo_x() + self.root.winfo_width() - BUB, self.root.winfo_y(), BUB, BUB)
+        # 단추는 사용자가 마지막으로 끌어 둔 자리에 뜬다. 끌어 둔 적이 없으면 위젯의 오른쪽 위 모서리 자리 (펼칠 때는 단추 모서리에 맞춰 펼친다)
+        if self.bub_pos is not None:
+            bx, by = self.bub_pos
+        else:
+            bx, by = self.root.winfo_x() + self.root.winfo_width() - BUB, self.root.winfo_y()
+        x, y = K.fit_on_screen(bx, by, BUB, BUB)
 
         def hidden():
             self.root.withdraw()
@@ -3162,7 +3170,9 @@ class Widget:
             self.keep_bubble_visible()
             try:
                 hx, hy = self.bubble_home()
-                K.save_state(x=hx, y=hy)         # 위젯을 다시 켜도 단추를 둔 자리에서 펼쳐지게 적어 둔다
+                bx, by = self.bubble.winfo_x(), self.bubble.winfo_y()
+                self.bub_pos = (bx, by)
+                K.save_state(x=hx, y=hy, bub_x=bx, bub_y=by)   # 위젯을 다시 켜도 단추를 둔 자리 · 그 자리에서 펼쳐지는 위젯 자리
             except Exception:
                 pass
         else:
