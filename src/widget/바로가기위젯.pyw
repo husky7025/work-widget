@@ -3098,7 +3098,7 @@ class Widget:
             self.make_bubble()
         self.paint_bubble()
         self.folded = True
-        # 단추는 위젯의 오른쪽 위 모서리 자리에 둔다 (펼칠 때도 이 모서리에 맞춰 펼친다)
+        # 단추는 접을 때마다 위젯의 오른쪽 위 모서리 자리에 둔다 (펼칠 때도 이 모서리에 맞춰 펼친다)
         x, y = K.fit_on_screen(self.root.winfo_x() + self.root.winfo_width() - BUB, self.root.winfo_y(), BUB, BUB)
 
         def hidden():
@@ -3112,13 +3112,18 @@ class Widget:
             self.fade(b, 0.0, self.opacity, FADE_IN_MS)
         self.fade(self.root, self.opacity, 0.0, FADE_OUT_MS, hidden)
 
+    def bubble_home(self):
+        """접힌 단추의 오른쪽 위 모서리에 맞춘 위젯 자리 (펼칠 때 · 종료할 때 · 단추를 옮겼을 때)"""
+        b = self.bubble
+        return K.fit_on_screen(b.winfo_x() + BUB - SIZE_W, b.winfo_y(), SIZE_W, self.root.winfo_height())
+
     def unfold(self):
         if not self.folded:
             return
         self.folded = False
         self.last_active = time.monotonic()
         b = self.bubble
-        x, y = K.fit_on_screen(b.winfo_x() + BUB - SIZE_W, b.winfo_y(), SIZE_W, self.root.winfo_height())
+        x, y = self.bubble_home()
         try:
             a = float(b.attributes("-alpha"))
         except Exception:
@@ -3127,7 +3132,10 @@ class Widget:
         self.root.attributes("-alpha", 0.0)
         self.root.geometry("+%d+%d" % (x, y))
         self.root.deiconify()
+        self.root.attributes("-topmost", True)          # 단추 창이 사라지며 포커스가 아래 창으로 넘어가도 위젯이 뒤로 밀리지 않게, 한 번 맨 앞으로 올린다
         self.root.lift()
+        if not self.pinned:
+            self.root.after(300, lambda: self.root.attributes("-topmost", self.pinned))     # 항상 위는 원래대로
         self.tick_now()
         self.fade(self.root, 0.0, self.opacity, FADE_IN_MS, self.save_pos)
 
@@ -3152,6 +3160,11 @@ class Widget:
         if moved:
             self.cal_lift = 0                    # 단추를 옮겼으면 펼칠 자리가 새 제자리
             self.keep_bubble_visible()
+            try:
+                hx, hy = self.bubble_home()
+                K.save_state(x=hx, y=hy)         # 위젯을 다시 켜도 단추를 둔 자리에서 펼쳐지게 적어 둔다
+            except Exception:
+                pass
         else:
             self.unfold()
 
@@ -3286,7 +3299,14 @@ class Widget:
         self.auto_cache = self.auto_var.get()
 
     def quit(self):
-        self.save_pos()
+        if self.folded and self.bubble is not None:     # 접힌 채 끝내면 숨은 본 창의 옛 자리가 아니라 단추 자리를 적는다
+            try:
+                hx, hy = self.bubble_home()
+                K.save_state(x=hx, y=hy)
+            except Exception:
+                self.save_pos()
+        else:
+            self.save_pos()
         try:
             self.tray.remove()
         except Exception:
