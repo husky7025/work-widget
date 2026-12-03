@@ -80,7 +80,7 @@ def _screen_dpi():
         return 1.0
 
 
-SIZE_CHOICES = ((85, "작게 (85%)"), (100, "보통 (100%)"), (120, "크게 (120%)"))
+SIZE_CHOICES = ((70, "아주 작게 (70%)"), (85, "작게 (85%)"), (100, "보통 (100%)"), (120, "크게 (120%)"))
 try:
     UI_PCT = int(K.load_state().get("ui_scale", 100))
 except Exception:
