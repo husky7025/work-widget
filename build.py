@@ -249,6 +249,8 @@ PATCHES = {
     ],
     # 키트 설정 창이 바로가기를 만들 때도 «업무위젯» 이름·새 아이콘을 쓰게 한다
     "widget/바로가기_설정.py": [
+        ('(서울이면 그냥 Enter. 아니면', '(대전이면 그냥 Enter. 아니면'),
+        ('이름(예: 경기)으로 다시', '이름(예: 서울)으로 다시'),
         ('import keyring  # noqa: E402\n', KR_LAZY),
         ('"나이스 에듀파인 바로가기.lnk"', '"업무위젯.lnk"'),
         ('% (lnk, pyw, target, HERE, pyw))', '% (lnk, pyw, target, HERE, HERE / "업무위젯.ico"))'),
@@ -275,6 +277,9 @@ PATCHES = {
     # 환경설정 창이 늦게 뜨는 까닭: 설정 창이 setup_wizard 를 부르면 구글 달력용 모듈(google_auth_oauthlib·googleapiclient·requests)까지
     # 한꺼번에 읽는다 (실측 약 1.8초 → 위젯엔 필요 없음). 실제로 쓸 때 읽도록 늦춘다 — 이름은 그대로라 다른 곳엔 영향 없다
     "setup_wizard.py": [
+        # 안내 문구도 기본 지역(대전)에 맞춘다
+        ('서울이면 기본값 그대로 Enter. 지역 이름(예: 경기)만', '대전이면 기본값 그대로 Enter. 지역 이름(예: 서울)만'),
+        ('지역 이름(예: 서울 · 경기)이나', '지역 이름(예: 대전 · 서울)이나'),
         ('''import keyring
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
