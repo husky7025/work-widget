@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""업무위젯 ⚙ 설정 창 (탭: 화면·알림·환경설정·펼침 메뉴·AI·도움말) — 바로가기위젯.pyw 에서 떼어 낸 Widget 메서드 묶음.
+"""업무위젯 ⚙ 설정 창 (탭: 화면·알림·브라우저·환경설정·펼침 메뉴·도움말) — 바로가기위젯.pyw 에서 떼어 낸 Widget 메서드 묶음.
 
 바로가기위젯.pyw 가 load_part() 로 자기 이름들(px · F · K · PANEL …)과 함께 읽어 SettingsMixin 를 만들고, Widget 이 그것을 물려받는다.
 그래서 이 파일 안의 이름은 바로가기위젯.pyw 의 것을 그대로 쓴다 (따로 import 하지 않는다). 혼자 실행하는 파일이 아니다.
@@ -10,7 +10,7 @@ class SettingsMixin:
     def show_options(self):
         self.open_settings()
 
-    # ── 설정 창 (⚙) — 한 창에 탭으로: 화면 / 자동 실행·알림 / 브라우저 / AI 사용량 / 환경설정 / 펼침 메뉴 / 도움말 ──
+    # ── 설정 창 (⚙) — 한 창에 탭으로: 화면 / 자동 실행·알림 / 브라우저 / 환경설정 / 펼침 메뉴 / 도움말 ──
     def settings_note(self, text, color="#00754A"):
         """설정 창 맨 아래 한 줄 + 위젯 상태줄에 같이 알린다."""
         try:
@@ -151,27 +151,6 @@ class SettingsMixin:
                                command=self.on_browser, state="normal" if ok else "disabled", bg=PANEL, activebackground=PANEL,
                                fg=WHITE, font=F(9), selectcolor=TILE_BG, anchor="w").pack(fill="x", anchor="w")
 
-        # ── AI 사용량 ──
-        def build_ai(f):
-            c = row(f, "표시")
-            check(c, "AI 사용량 보이기", self.ai_on_var, self.apply_ai)
-            rr = tk.Frame(c, bg=PANEL)
-            rr.pack(fill="x", padx=(px(22), 0))
-            radio(rr, "위젯 위쪽 줄에 크게", self.ai_place_var, "top", self.apply_ai)
-            radio(rr, "제목 줄에 작게", self.ai_place_var, "title", self.apply_ai)
-            c = row(f, "보일 것")
-            for k, name in AI.PROVIDERS:
-                if k in self.ai_have:
-                    check(c, name + (" (크게)" if k == "claude" else ""), self.ai_vars[k], self.apply_ai)
-            c = row(f, "알림")
-            if "claude" in self.ai_have:
-                check(c, "Claude 상태 색·승인 대기 알림", self.ai_wait_var, self.apply_ai, note="작업 중 주황 · 승인 대기 파랑")
-                check(c, "Claude 작업 끝 알림", self.ai_done_var, self.apply_ai, note="5분 넘게 걸린 작업")
-            check(c, "초기화 알림", self.ai_reset_var, self.apply_ai, note="90%를 넘게 썼다가 다시 쓸 수 있을 때")
-            br = tk.Frame(c, bg=PANEL)
-            br.pack(fill="x", pady=(px(6), px(8)))
-            button(br, "지금 새로 읽기", lambda: self.ai_bar.poller.refresh())
-
         # ── 환경설정 (지역·인증서·암호) ──
         def build_setup(f):
             self.build_setup_tab(f)
@@ -200,8 +179,6 @@ class SettingsMixin:
         add_tab("view", "  화면  ", build_view)
         add_tab("auto", "  자동 실행·알림  ", build_auto)
         add_tab("browser", "  브라우저  ", build_browser)
-        if self.ai_bar is not None:
-            add_tab("ai", "  AI 사용량  ", build_ai)
         add_tab("setup", "  환경설정  ", build_setup)
         add_tab("menus", "  펼침 메뉴  ", build_menus)
         add_tab("help", "  도움말·업데이트  ", build_help)

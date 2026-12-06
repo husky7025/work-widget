@@ -21,7 +21,7 @@ def load():
         spec.loader.exec_module(build)
         build.patch_file(wdir / "바로가기위젯_원본.pyw", "widget/바로가기위젯_원본.pyw")     # 설치 묶음과 같은 패치
         sys.path.insert(0, str(wdir))
-        for m in ("postit", "calstrip", "ai_usage"):
+        for m in ("postit", "calstrip"):
             sys.modules.pop(m, None)
         loader = importlib.machinery.SourceFileLoader("ww_test", str(wdir / "바로가기위젯.pyw"))
         _mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("ww_test", loader))

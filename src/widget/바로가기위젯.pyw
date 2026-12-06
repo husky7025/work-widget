@@ -86,12 +86,8 @@ K.log_line = _locked(K.log_line)          # 원본 안에서 부르는 log_line 
 K.log = _locked(K.log)
 if RECOVER_ERR:
     K.log_line("업무위젯 끊긴 업데이트 되돌리기 실패: " + RECOVER_ERR)
-try:                                         # AI 사용량 링 (Claude·agy) — 없거나 고장 나도 위젯은 그대로 뜬다
+try:                                         # 메모·알림 창 — 없거나 고장 나도 위젯은 그대로 뜬다
     sys.path.insert(0, str(HERE0))
-    import ai_usage as AI
-except Exception:
-    AI = None
-try:
     import postit as MEMO
     MEMO.log = K.log_line                # 알림 창 자리를 바로잡으면 widget.log 에 남긴다
 except Exception:
@@ -844,28 +840,6 @@ class Widget(SettingsMixin, PickerMixin):
             if text == "⚙":
                 self.gear = b
         self.pin_label.configure(fg="#5c5c5c" if self.pinned else "#b5b0a5")
-        # AI 사용량 링 — 이 PC 에 Claude Code 나 agy 가 있을 때만 메뉴에 보이고, 처음엔 꺼져 있다 (⚙ → AI 사용량)
-        self.bar = bar
-        self.ai_have = {}
-        self.ai_bar = None
-        if AI is not None and not LITE:
-            try:
-                self.ai_have = {k: v for k, v in AI.available().items() if v}
-            except Exception:
-                self.ai_have = {}
-        if self.ai_have:
-            show = st.get("ai_show") if isinstance(st.get("ai_show"), list) else list(self.ai_have)
-            self.ai_on_var = tk.BooleanVar(value=bool(st.get("ai_bar", False)))
-            self.ai_vars = {k: tk.BooleanVar(value=k in show) for k in self.ai_have}
-            self.ai_wait_var = tk.BooleanVar(value=bool(st.get("ai_wait", True)))
-            self.ai_place_var = tk.StringVar(value="title" if st.get("ai_place") == "title" else "top")
-            self.ai_done_var = tk.BooleanVar(value=bool(st.get("ai_done", True)))
-            self.ai_reset_var = tk.BooleanVar(value=bool(st.get("ai_reset", True)))
-            self.root.update_idletasks()
-            self.ai_bar = AI.AiBar(self.root, PANEL, px, F, self.title_lb.winfo_reqheight(), big=self.ai_place_var.get() == "top")
-            self.ai_bar.notify = lambda t, x: self.show_notice(t, x)      # 승인 대기·작업 끝·한도 알림 (화면 가운데 알림 창)
-            self.apply_ai(save=False)
-
         self.bar = bar
         grid = tk.Frame(self.root, bg=PANEL)
         grid.pack(padx=PAD, pady=(px(2), 0))
@@ -1110,7 +1084,7 @@ class Widget(SettingsMixin, PickerMixin):
         return self.cal.need_height() + px(4) if self.cal_on() else 0
 
     def cal_anchor(self):
-        """제목 줄 아래에 붙는 것들(AI 링)이 따라 붙을 자리 — 달력이 보이면 달력 아래"""
+        """제목 줄 아래에 붙는 것들이 따라 붙을 자리 — 달력이 보이면 달력 아래"""
         return self.cal if self.cal_on() else self.bar
 
     def home_fit(self, height):
@@ -1141,37 +1115,6 @@ class Widget(SettingsMixin, PickerMixin):
             self.apply_clock(save=False)                  # 위젯 높이 다시 맞추기
             self.keep_visible()
 
-    # ── AI 사용량 링 (위젯 위쪽 줄에 크게 / 제목 줄 📍 왼쪽에 작게) ──
-    def ai_extra(self):
-        """위쪽 줄 모드로 링이 보이면 그만큼 위젯을 늘린다"""
-        return px(AI.BIG_H) + px(4) if getattr(self, "ai_top_on", False) else 0
-
-    def apply_ai(self, save=True):
-        names = [k for k, v in self.ai_vars.items() if v.get()]
-        on = self.ai_on_var.get() and bool(names)
-        top = self.ai_place_var.get() == "top"
-        self.ai_bar.done_on = self.ai_done_var.get()
-        self.ai_bar.reset_on = self.ai_reset_var.get()
-        self.ai_bar.pack_forget()
-        self.ai_top_on = on and top
-        if on:
-            self.ai_bar.set_big(top)
-            self.ai_bar.configure_show(names, self.ai_wait_var.get())
-            if top:
-                self.ai_bar.pack(in_=self.root, after=self.cal_anchor(), pady=(px(4), 0))     # 달력이 보이면 달력 아래
-            else:
-                self.ai_bar.pack(in_=self.bar, side="right", padx=(0, px(2)), after=self.pin_label)
-        else:
-            self.ai_bar.configure_show([], False)
-        if save:
-            try:
-                K.save_state(ai_bar=self.ai_on_var.get(), ai_show=names, ai_wait=self.ai_wait_var.get(), ai_place=self.ai_place_var.get(),
-                             ai_done=self.ai_done_var.get(), ai_reset=self.ai_reset_var.get())
-            except Exception:
-                pass
-            self.apply_clock(save=False)                  # 위젯 높이 다시 맞추기
-            self.keep_visible()
-
     # ── 시계 카드 켜기·끄기(끈 카드는 빠지고 남은 카드끼리 붙는다. 예전 배치에서 모두 끄면 윗줄이 빠지고 위젯 높이가 줄어든다) ──
     def set_all_clock(self, on):
         for v in self.clock_vars.values():
@@ -1192,7 +1135,7 @@ class Widget(SettingsMixin, PickerMixin):
         else:
             self.clock_row.grid_remove()
         self.base_h = SIZE_H if (on or MINE_ON) else SIZE_H - (TILE + GAP)   # 업무전용 배치는 윗줄에 기관접수대기 칸이 있어서 높이 그대로
-        self.base_h += self.ai_extra() + self.memo_extra() + self.cal_extra()
+        self.base_h += self.memo_extra() + self.cal_extra()
         self.set_height(self.base_h, self.home_fit(self.base_h))     # 달력으로 길어져 화면 아래로 넘치면 올린다
         if save:
             try:
