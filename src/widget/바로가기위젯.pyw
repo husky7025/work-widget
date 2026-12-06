@@ -447,6 +447,31 @@ class _ChromeOff(Exception):
     pass
 
 
+def write_json_atomic(path, data, indent=None):
+    """옆 임시 파일에 다 쓴 뒤 한 번에 바꿔 끼운다 — 도중에 꺼지거나 실패해도 원래 파일은 그대로 남는다."""
+    path = Path(path)
+    raw = json.dumps(data, ensure_ascii=False, indent=indent).encode("utf-8")
+    tmp = path.with_name("%s.%d.tmp" % (path.name, os.getpid()))
+    try:
+        with open(tmp, "wb") as f:
+            f.write(raw)
+            f.flush()
+            os.fsync(f.fileno())
+        for attempt in range(5):                # 백신·탐색기가 잠깐 붙들고 있으면 바꿔 끼우기가 실패한다 → 잠깐 뒤 다시
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if attempt == 4:
+                    raise
+                time.sleep(0.2)
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
 def chrome_up(port=CHROME_PORT):
     """위젯 크롬이 켜져 있나 — 꺼져 있으면 건수를 읽으려고 파이썬을 새로 띄우지 않는다"""
     import urllib.request
@@ -1496,13 +1521,21 @@ class Widget(SettingsMixin, PickerMixin):
             K.save_state(work_times=wt)
 
     def remember_contact(self, contact, child=""):
-        c = K.cfg() or {}
+        """신청 창에 넣은 연락처·자녀 이름을 다음부터 기본값으로 — 설정 파일을 못 읽으면 아예 쓰지 않는다
+        (예전엔 못 읽으면 빈 설정으로 치고 덮어써서 인증서 이름·지역이 지워질 수 있었다)."""
+        try:
+            c = json.loads(K.CONFIG.read_text(encoding="utf-8"))
+        except Exception as e:
+            K.log_line("업무위젯 연락처 기억 건너뜀 — 설정 파일을 못 읽음 (%s)" % type(e).__name__)
+            return
+        if not isinstance(c, dict) or not c.get("cert_name"):
+            return
         if (contact and c.get("contact") != contact) or (child and c.get("child") != child):   # 다음부터 기본값으로
+            c.update({k: v for k, v in (("contact", contact), ("child", child)) if v})
             try:
-                c.update({k: v for k, v in (("contact", contact), ("child", child)) if v})
-                K.CONFIG.write_text(json.dumps(c, ensure_ascii=False, indent=2), encoding="utf-8")
-            except Exception:
-                pass
+                write_json_atomic(K.CONFIG, c, indent=2)
+            except Exception as e:
+                K.log_line("업무위젯 연락처 기억 실패 (%s)" % type(e).__name__)
 
     # ── 출장 신청 — 나이스 출장신청 창의 칸만 채운다 ──
     def trip_form(self):

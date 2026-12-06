@@ -82,6 +82,30 @@ class Jobs(unittest.TestCase):
             t.join()
         self.assertEqual(self.log().count("동시쓰기"), 100)
 
+    def test_remember_contact_keeps_config(self):
+        cfg = self.K.CONFIG
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        cfg.write_text('{"cert_name": "홍길동", "neis_url": "https://dje.neis.go.kr"}', encoding="utf-8")
+        self.addCleanup(lambda: cfg.unlink() if cfg.exists() else None)
+        self.w.remember_contact("010-1234-5678")
+        import json
+        c = json.loads(cfg.read_text(encoding="utf-8"))
+        self.assertEqual(c["cert_name"], "홍길동")
+        self.assertEqual(c["neis_url"], "https://dje.neis.go.kr")
+        self.assertEqual(c["contact"], "010-1234-5678")
+        self.assertEqual([], [f.name for f in cfg.parent.glob("*.tmp")])
+
+    def test_remember_contact_skips_unreadable_config(self):
+        cfg = self.K.CONFIG
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        cfg.write_text('{"cert_name": "홍길', encoding="utf-8")          # 깨진(또는 읽다 만) 설정
+        self.addCleanup(lambda: cfg.unlink() if cfg.exists() else None)
+        self.w.remember_contact("010-1234-5678")
+        self.assertEqual(cfg.read_text(encoding="utf-8"), '{"cert_name": "홍길')    # 덮어쓰지 않았다
+        cfg.unlink()
+        self.w.remember_contact("010-1234-5678")
+        self.assertFalse(cfg.exists())                                    # 설정이 없으면 만들지도 않는다
+
 
 if __name__ == "__main__":
     unittest.main()

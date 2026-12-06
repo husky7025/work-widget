@@ -8,6 +8,7 @@
 """
 import importlib.util
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -24,6 +25,20 @@ from edufine_gian import Stop
 FORM_RE = re.compile(r"표준\s*서식\s*\(\s*결재\s*4인\s*,\s*협조\s*4인\s*\)")
 WINDOW_TITLE_PART = "결재4인"        # 기안 창 제목에 들어 있는 글자
 SITE = "edufine"
+
+
+def write_atomic(path, text):
+    """옆 임시 파일에 다 쓴 뒤 한 번에 바꿔 끼운다 — 도중에 끊겨도 원래 파일은 그대로 남는다."""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
 
 
 def load_engine():
@@ -50,7 +65,7 @@ def allow_wxsclient(profile):
             return
         pairs.setdefault(origin, {})["wxsclient"] = True
         pref.parent.mkdir(parents=True, exist_ok=True)
-        pref.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        write_atomic(pref, json.dumps(d, ensure_ascii=False))
     except Exception:
         pass
 

@@ -14,6 +14,7 @@ gfnOpenMenu(메뉴ID) 를 그대로 부른다 (권한 없는 메뉴는 에듀파
 import asyncio
 import importlib.util
 import json
+import os
 import re
 import sys
 from datetime import datetime
@@ -53,6 +54,20 @@ NEIS_MENU_JS = r"""() => { const a = cpr.core.Platform.INSTANCE.getAllRunningApp
     return o; };
   return {all: rows('dsAllMenu'), base: rows('dsBaseMenu')}; }"""
 EDU_ACTIVE_JS = r"""() => { try { return String(nexacro.getApplication().gv_openMenuId || ''); } catch (e) { return ''; } }"""
+
+
+def write_atomic(path, text):
+    """옆 임시 파일에 다 쓴 뒤 한 번에 바꿔 끼운다 — 도중에 끊겨도 원래 파일은 그대로 남는다."""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
 
 
 def say(msg):
@@ -264,8 +279,8 @@ def cmd_read():
         edu = edufine_read(epg)
     if not neis and not edu:
         raise RuntimeError("메뉴를 하나도 읽지 못했습니다")
-    MENUS_FILE.write_text(json.dumps({"read_at": datetime.now().strftime("%Y-%m-%d %H:%M"), "neis": neis, "edufine": edu},
-                                     ensure_ascii=False, indent=1), encoding="utf-8")
+    write_atomic(MENUS_FILE, json.dumps({"read_at": datetime.now().strftime("%Y-%m-%d %H:%M"), "neis": neis, "edufine": edu},
+                                        ensure_ascii=False, indent=1))
     say("✅  메뉴를 읽었습니다 (나이스 %d개 · 에듀파인 %d개)" % (len(neis), len(edu)))
     return 0
 
