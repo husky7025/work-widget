@@ -6,6 +6,8 @@
   여기에는 공개 열쇠만 들어 있다 → GitHub 계정이 털려도 서명 없는 가짜 버전은 설치되지 않는다.
 - app.zip 은 manifest 에 적힌 SHA-256 과 같아야 한다. 지금보다 «높은» 버전만 받는다 (옛 버전으로 되돌리기 공격 차단).
 - 덮어쓰기 전에 지금 파일을 백업하고, 중간에 실패하면 되돌린다. .venv(파이썬)·크롬 프로필·설정·암호는 건드리지 않는다.
+- 파일 하나하나는 옆에 다 쓴 뒤 한 번에 바꿔 끼운다 → 도중에 PC가 꺼져도 반쯤 쓰인 파일은 남지 않는다.
+- 바꾸는 동안 «업데이트 중» 표시 파일을 둔다. 위젯이 켜질 때 그 표시가 남아 있으면(도중에 꺼짐) recover() 가 백업으로 되돌린다.
 서명 검증은 순수 파이썬(RFC 8032)이라 추가 설치가 필요 없다.
 """
 import hashlib
@@ -24,6 +26,9 @@ REPO = "husky7025/work-widget"
 BASE_URL = os.environ.get("WORK_WIDGET_UPDATE_URL") or "https://github.com/%s/releases/latest/download/" % REPO
 VERSION_FILE = "work_widget_version.json"
 FLAG_FILE = ".work_widget_just_updated"
+PENDING_SUFFIX = "-update-pending.json"     # 키트 폴더 옆: neis-automation-kit-update-pending.json
+BACKUP_SUFFIX = "-update-backup"
+TMP_SUFFIX = ".upd-tmp"
 NO_WINDOW = 0x08000000
 
 # ── Ed25519 (RFC 8032 참조 구현을 옮김) ──
@@ -133,7 +138,16 @@ def verify(pub, msg, sig):
 
 # ── 버전 ──
 def vtuple(v):
-    return tuple(int(x) for x in str(v).split("."))
+    """'0.17.8' → (0, 17, 8). 칸마다 앞쪽 숫자만 본다 ('1.2.3-beta' → (1, 2, 3)) — 못 읽는 칸은 0."""
+    out = []
+    for part in str(v).strip().lstrip("vV").split("."):
+        digits = ""
+        for ch in part:
+            if not ch.isdigit():
+                break
+            digits += ch
+        out.append(int(digits) if digits else 0)
+    return tuple(out)
 
 
 def local_version(kit):
@@ -200,21 +214,44 @@ def _same(a, b):
         return False
 
 
+def _files(root):
+    """root 아래 업데이트가 다루는 파일의 상대 경로들 (.venv·__pycache__·크롬 프로필·쓰다 만 임시 파일 빼고)"""
+    root = Path(root)
+    out = []
+    for f in sorted(root.rglob("*")):
+        rel = f.relative_to(root)
+        if (not f.is_file() or f.name.endswith(TMP_SUFFIX)
+                or any(part in _SKIP_DIRS or part.startswith("chrome_profile") for part in rel.parts)):
+            continue
+        out.append(rel)
+    return out
+
+
+def _copy_one(f, t):
+    """옆에 다 쓴 뒤 한 번에 바꿔 끼운다 — 도중에 꺼져도 t 는 옛 내용 그대로거나 새 내용 전부다."""
+    tmp = t.with_name(t.name + TMP_SUFFIX)
+    try:
+        shutil.copyfile(f, tmp)
+        os.replace(tmp, t)
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
 def _copy_tree(src, dst):
     """src 의 파일을 dst 로 덮어쓴다 — 내용이 같은 파일은 건드리지 않고, 붙들린 글꼴은 건너뛴다.
     (예전엔 robocopy 를 썼는데, 위젯이 붙들고 있는 글꼴 파일에서 «다시 시도» 를 사실상 끝없이 되풀이해 «업데이트 중» 이 안 끝났다)"""
     src, dst = Path(src), Path(dst)
-    for f in sorted(src.rglob("*")):
-        rel = f.relative_to(src)
-        if not f.is_file() or any(part in _SKIP_DIRS or part.startswith("chrome_profile") for part in rel.parts):
-            continue
-        t = dst / rel
+    for rel in _files(src):
+        f, t = src / rel, dst / rel
         if t.exists() and _same(f, t):
             continue
         t.parent.mkdir(parents=True, exist_ok=True)
         for attempt in range(3):
             try:
-                shutil.copyfile(f, t)
+                _copy_one(f, t)
                 break
             except OSError as e:
                 if attempt < 2:
@@ -225,8 +262,44 @@ def _copy_tree(src, dst):
                 raise RuntimeError("파일 복사 실패 (%s: %s)" % (rel.as_posix(), type(e).__name__))
 
 
-def _robocopy(src, dst, extra=()):
-    _copy_tree(src, dst)
+def _pending(kit):
+    kit = Path(kit)
+    return kit.parent / (kit.name + PENDING_SUFFIX)
+
+
+def _backup(kit):
+    kit = Path(kit)
+    return kit.parent / (kit.name + BACKUP_SUFFIX)
+
+
+def _restore(kit, backup, added):
+    """백업을 kit 에 되돌려 놓고, 이번 업데이트가 새로 만든 파일(added: 상대 경로 글자)은 지운다."""
+    _copy_tree(backup, kit)
+    for rel in added:
+        f = Path(kit) / rel
+        if not (Path(backup) / rel).exists():
+            try:
+                f.unlink()
+            except OSError:
+                pass
+
+
+def recover(kit):
+    """지난 업데이트가 도중에 끊겼으면(표시 파일이 남아 있으면) 백업으로 되돌린다.
+    되돌렸으면 안내 글, 할 일이 없으면 None. 백업이 없으면 표시만 남기고 예외."""
+    mark = _pending(kit)
+    if not mark.exists():
+        return None
+    try:
+        info = json.loads(mark.read_text(encoding="utf-8"))
+    except Exception:
+        info = {}
+    backup = _backup(kit)
+    if not backup.is_dir() or local_version(backup) == "0.0.0":
+        raise RuntimeError("끊긴 업데이트를 되돌릴 백업이 없습니다")
+    _restore(kit, backup, info.get("added") or [])
+    mark.unlink()
+    return "v%s 로 바꾸다 끊긴 업데이트를 되돌려 v%s 로 돌아왔습니다" % (info.get("to", "?"), local_version(kit))
 
 
 def apply(kit, m, log=lambda s: None):
@@ -250,14 +323,22 @@ def apply(kit, m, log=lambda s: None):
         if local_version(new) != m["version"] or not (new / "widget" / "install.ps1").exists():
             raise RuntimeError("묶음 내용이 버전 정보와 맞지 않습니다")
         old_req = (kit / "requirements.txt").read_bytes() if (kit / "requirements.txt").exists() else b""
-        backup = kit.parent / (kit.name + "-update-backup")
+        backup, mark = _backup(kit), _pending(kit)
+        if mark.exists():                  # 지난번 끊긴 업데이트가 아직 안 되돌려졌다 — 그 백업을 덮어쓰기 전에 먼저 되돌린다
+            try:
+                recover(kit)
+            except Exception:              # 되돌릴 백업이 없으면 이번에 모든 파일을 새로 덮어쓰는 것이 곧 복구다
+                mark.unlink()
         if backup.exists():
             shutil.rmtree(backup, ignore_errors=True)
         log("지금 버전 백업 중")
-        _robocopy(kit, backup)
+        _copy_tree(kit, backup)
+        added = [rel.as_posix() for rel in _files(new) if not (kit / rel).exists()]
+        mark.write_text(json.dumps({"from": local_version(kit), "to": m["version"], "added": added}, ensure_ascii=False),
+                        encoding="utf-8")
         try:
             log("새 파일로 바꾸는 중")
-            _robocopy(new, kit)
+            _copy_tree(new, kit)
             if (kit / "requirements.txt").read_bytes() != old_req:
                 log("필요한 패키지 설치 중")
                 py = kit / ".venv" / "Scripts" / "python.exe"
@@ -266,9 +347,11 @@ def apply(kit, m, log=lambda s: None):
                 if r.returncode != 0:
                     raise RuntimeError("패키지 설치 실패")
         except Exception:
-            _robocopy(backup, kit)
+            _restore(kit, backup, added)
+            mark.unlink()
             raise
         (kit / FLAG_FILE).write_text(m["version"], encoding="utf-8")
+        mark.unlink()
         return m["version"]
     finally:
         shutil.rmtree(work, ignore_errors=True)

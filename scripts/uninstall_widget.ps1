@@ -29,6 +29,7 @@ try {
     $t = $_.Matches[0].Groups[1].Value.Trim(); cmdkey /delete:"$t" | Out-Null; $log += "암호 삭제"
   }
   # 4) 폴더
+  Remove-Item "$kit-update-pending.json" -Force -ErrorAction SilentlyContinue
   foreach ($p in @($kit, $cfg, "$kit-update-backup")) { if (Test-Path $p) { Remove-Item $p -Recurse -Force -ErrorAction Stop; $log += "폴더 삭제" } }
   [Windows.Forms.MessageBox]::Show("지웠습니다.`n(설치 묶음을 풀어 둔 폴더는 직접 지우셔도 됩니다)", "업무 위젯 삭제", "OK", "Information") | Out-Null
 } catch {

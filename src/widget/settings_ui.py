@@ -1,0 +1,379 @@
+# -*- coding: utf-8 -*-
+"""업무위젯 ⚙ 설정 창 (탭: 화면·알림·환경설정·펼침 메뉴·AI·도움말) — 바로가기위젯.pyw 에서 떼어 낸 Widget 메서드 묶음.
+
+바로가기위젯.pyw 가 load_part() 로 자기 이름들(px · F · K · PANEL …)과 함께 읽어 SettingsMixin 를 만들고, Widget 이 그것을 물려받는다.
+그래서 이 파일 안의 이름은 바로가기위젯.pyw 의 것을 그대로 쓴다 (따로 import 하지 않는다). 혼자 실행하는 파일이 아니다.
+"""
+
+
+class SettingsMixin:
+    def show_options(self):
+        self.open_settings()
+
+    # ── 설정 창 (⚙) — 한 창에 탭으로: 화면 / 자동 실행·알림 / 브라우저 / AI 사용량 / 환경설정 / 펼침 메뉴 / 도움말 ──
+    def settings_note(self, text, color="#00754A"):
+        """설정 창 맨 아래 한 줄 + 위젯 상태줄에 같이 알린다."""
+        try:
+            lb = getattr(self, "settings_msg", None)
+            if lb is not None and lb.winfo_exists():
+                lb.configure(text=text, fg=color)
+        except tk.TclError:
+            pass
+        self.say(text.split("\n")[0], color)
+
+    def open_settings(self, tab=None, sub=None):
+        win = getattr(self, "settings_win", None)
+        if win is not None and win.winfo_exists():
+            win.deiconify()
+            win.lift()
+            if tab in self.settings_tabs:
+                self.settings_nb.select(self.settings_tabs[tab])
+            if tab == "menus" and sub in getattr(self, "picker_tabs", {}):
+                self.picker_nb.select(self.picker_tabs[sub])
+            return
+        self.close_sub()
+        top = tk.Toplevel(self.root)
+        self.settings_win = top
+        top.title("업무위젯 설정")
+        top.configure(bg=PANEL)
+        top.attributes("-topmost", True)
+        try:
+            top.iconbitmap(str(HERE0 / "업무위젯.ico"))
+        except Exception:
+            pass
+        sty = ttk.Style(top)
+        sty.configure("TNotebook.Tab", font=F(9, True), padding=(px(10), px(4)))
+        nb = ttk.Notebook(top)
+        nb.pack(fill="both", expand=True, padx=px(10), pady=(px(10), 0))
+        self.settings_nb, self.settings_tabs = nb, {}
+        built = set()
+
+        def row(parent, label):
+            r = tk.Frame(parent, bg=PANEL)
+            r.pack(fill="x", padx=px(14), pady=(px(8), 0))
+            tk.Label(r, text=label, bg=PANEL, fg=WHITE, font=F(9, True), width=14, anchor="nw").pack(side="left", anchor="n")
+            box = tk.Frame(r, bg=PANEL)
+            box.pack(side="left", fill="x", expand=True)
+            return box
+
+        def hint(parent, text):
+            tk.Label(parent, text=text, bg=PANEL, fg="#7a756a", font=F(8), justify="left", anchor="w", wraplength=px(520)).pack(fill="x")
+
+        def check(parent, text, var, cmd=None, state="normal", note=None):
+            tk.Checkbutton(parent, text=text, variable=var, command=cmd, state=state, bg=PANEL, activebackground=PANEL,
+                           fg=WHITE, font=F(9), anchor="w", selectcolor=TILE_BG).pack(fill="x", anchor="w")
+            if note:
+                hint(parent, "      " + note)
+
+        def radio(parent, text, var, value, cmd, side="left", state="normal"):
+            b = tk.Radiobutton(parent, text=text, variable=var, value=value, command=cmd, state=state, bg=PANEL, activebackground=PANEL,
+                               fg=WHITE, font=F(9), selectcolor=TILE_BG, anchor="w")
+            b.pack(side=side, padx=(0, px(8)), anchor="w")
+            return b
+
+        def button(parent, text, cmd, side="left", primary=False):
+            b = tk.Button(parent, text=text, font=F(9, primary), command=cmd, relief="groove", padx=px(10),
+                          bg=GREEN if primary else TILE_BG, fg="#ffffff" if primary else WHITE)
+            b.pack(side=side, padx=(0, px(6)))
+            return b
+
+        def add_tab(key, title, builder):
+            f = tk.Frame(nb, bg=PANEL)
+            nb.add(f, text=title)
+            self.settings_tabs[key] = f
+            f._build = builder
+            return f
+
+        # ── 화면 ──
+        def build_view(f):
+            c = row(f, "시계 카드")
+            cr = tk.Frame(c, bg=PANEL)
+            cr.pack(fill="x")
+            for key in CLOCK_KEYS:
+                tk.Checkbutton(cr, text=CLOCK_LABEL[key], variable=self.clock_vars[key], command=self.apply_clock, bg=PANEL,
+                               activebackground=PANEL, fg=WHITE, font=F(9), selectcolor=TILE_BG).pack(side="left", padx=(0, px(6)))
+            br = tk.Frame(c, bg=PANEL)
+            br.pack(fill="x", pady=(px(4), 0))
+            button(br, "모두 켜기", lambda: self.set_all_clock(True))
+            button(br, "모두 끄기", lambda: self.set_all_clock(False))
+            if not MINE_ON:
+                hint(c, "모두 끄면 위젯이 작아져요")
+            c = row(f, "투명도")
+            rr = tk.Frame(c, bg=PANEL)
+            rr.pack(fill="x")
+            for pct in range(100, 20, -10):
+                radio(rr, "%d%%" % pct, self.opa_var, pct, lambda: self.on_opacity(self.opa_var.get()))
+            hint(c, "30%는 흐리게 — 바꾸면 바로 보여요")
+            c = row(f, "위젯 크기")
+            rr = tk.Frame(c, bg=PANEL)
+            rr.pack(fill="x")
+            for pct, name in SIZE_CHOICES:
+                radio(rr, name, self.size_var, pct, self.on_size)
+            c = row(f, "자동 접기")
+            rr = tk.Frame(c, bg=PANEL)
+            rr.pack(fill="x")
+            for mins in FOLD_CHOICES:
+                radio(rr, "끄기" if mins == 0 else "%d분" % mins, self.fold_var, mins, self.on_fold)
+            self.fold_custom_btn = radio(rr, self.fold_custom_label(), self.fold_var, -1, self.on_fold_custom)
+            br = tk.Frame(c, bg=PANEL)
+            br.pack(fill="x", pady=(px(4), 0))
+            hint(br, "안 쓰는 동안 작은 단추로 접혀요")
+            button(br, "지금 접기", lambda: self.root.after(150, self.fold))
+            c = row(f, "보이기")
+            if self.cal is not None:
+                check(c, "달력 보이기", self.cal_var, self.apply_cal, note="일정 점 표시 · 이 PC에만 저장")
+            if self.memo_strip is not None:
+                check(c, "메모 보이기", self.memo_var, self.apply_memo, note="포스트잇·체크리스트·알림 · 이 PC에만 저장")
+            c = row(f, "다시 켜야 바뀜")
+            check(c, "업무전용 칸 쓰기", self.mine_var, note="끄면 예전 배치 (월·일 따로, 아랫줄에 결재대기·기관접수)")
+            check(c, "가벼운 모드", self.lite_var, note="느린 PC용 — 넘김 시계·반짝임·서서히 사라지기·건수 자동 읽기를 꺼요")
+            br = tk.Frame(c, bg=PANEL)
+            br.pack(fill="x", pady=(px(4), px(8)))
+            button(br, "적용하고 위젯 다시 켜기", self.apply_restart, primary=True)
+
+        # ── 자동 실행·알림 ──
+        def build_auto(f):
+            c = row(f, "자동 실행")
+            check(c, "윈도우 시작할 때 자동 실행", self.auto_var, self.toggle_autostart)
+            if is_daejeon():                      # DJE 메신저는 대전교육청용
+                check(c, "위젯을 켤 때 DJE 메신저 자동 로그인", self.dje_auto_var, self.toggle_dje_auto)
+            c = row(f, "결재대기")
+            check(c, "결재대기 알림", self.notify_var, self.toggle_notify, note="새로 오면 알려줘요")
+            check(c, "결재대기 반짝임", self.glow_var, self.toggle_glow, state="disabled" if LITE else "normal",
+                  note="있으면 칸이 은은하게 깜빡여요" + ("  · 가벼운 모드에선 꺼짐" if LITE else ""))
+
+        # ── 브라우저 ──
+        def build_browser(f):
+            c = row(f, "위젯이 띄우는 창")
+            for kind, name, _ in BROWSERS:
+                ok = browser_installed(kind)
+                tk.Radiobutton(c, text=name + ("" if ok else "  (설치 안 됨)"), variable=self.browser_var, value=kind,
+                               command=self.on_browser, state="normal" if ok else "disabled", bg=PANEL, activebackground=PANEL,
+                               fg=WHITE, font=F(9), selectcolor=TILE_BG, anchor="w").pack(fill="x", anchor="w")
+
+        # ── AI 사용량 ──
+        def build_ai(f):
+            c = row(f, "표시")
+            check(c, "AI 사용량 보이기", self.ai_on_var, self.apply_ai)
+            rr = tk.Frame(c, bg=PANEL)
+            rr.pack(fill="x", padx=(px(22), 0))
+            radio(rr, "위젯 위쪽 줄에 크게", self.ai_place_var, "top", self.apply_ai)
+            radio(rr, "제목 줄에 작게", self.ai_place_var, "title", self.apply_ai)
+            c = row(f, "보일 것")
+            for k, name in AI.PROVIDERS:
+                if k in self.ai_have:
+                    check(c, name + (" (크게)" if k == "claude" else ""), self.ai_vars[k], self.apply_ai)
+            c = row(f, "알림")
+            if "claude" in self.ai_have:
+                check(c, "Claude 상태 색·승인 대기 알림", self.ai_wait_var, self.apply_ai, note="작업 중 주황 · 승인 대기 파랑")
+                check(c, "Claude 작업 끝 알림", self.ai_done_var, self.apply_ai, note="5분 넘게 걸린 작업")
+            check(c, "초기화 알림", self.ai_reset_var, self.apply_ai, note="90%를 넘게 썼다가 다시 쓸 수 있을 때")
+            br = tk.Frame(c, bg=PANEL)
+            br.pack(fill="x", pady=(px(6), px(8)))
+            button(br, "지금 새로 읽기", lambda: self.ai_bar.poller.refresh())
+
+        # ── 환경설정 (지역·인증서·암호) ──
+        def build_setup(f):
+            self.build_setup_tab(f)
+
+        # ── 펼침 메뉴 ──
+        def build_menus(f):
+            self.open_picker(parent=f)
+
+        # ── 도움말·업데이트 ──
+        def build_help(f):
+            c = row(f, "도움말")
+            br = tk.Frame(c, bg=PANEL)
+            br.pack(fill="x", pady=(0, px(4)))
+            button(br, "사용설명서", self.open_guide)
+            c = row(f, "업데이트")
+            br = tk.Frame(c, bg=PANEL)
+            br.pack(fill="x")
+            button(br, "업데이트 확인", lambda: self.check_update(manual=True))
+            hint(br, "지금 v%s" % (UPD.local_version(KIT) if UPD else "?"))
+            c = row(f, "문제가 생겼을 때")
+            br = tk.Frame(c, bg=PANEL)
+            br.pack(fill="x", pady=(0, px(8)))
+            button(br, "문제 해결용 기록 복사", self.copy_support)
+            hint(c, "복사한 글을 붙여넣어 보내 주세요")
+
+        add_tab("view", "  화면  ", build_view)
+        add_tab("auto", "  자동 실행·알림  ", build_auto)
+        add_tab("browser", "  브라우저  ", build_browser)
+        if self.ai_bar is not None:
+            add_tab("ai", "  AI 사용량  ", build_ai)
+        add_tab("setup", "  환경설정  ", build_setup)
+        add_tab("menus", "  펼침 메뉴  ", build_menus)
+        add_tab("help", "  도움말·업데이트  ", build_help)
+
+        def on_tab(_e=None):
+            f = nb.nametowidget(nb.select())
+            if f in built:
+                return
+            built.add(f)
+            try:
+                f._build(f)
+            except Exception as e:
+                K.log_line("업무위젯 설정 탭 오류 %r" % e)
+                tk.Label(f, text="이 탭을 열지 못했어요 (%s)" % str(e)[:80], bg=PANEL, fg="#c82014", font=F(9)).pack(padx=px(14), pady=px(14))
+
+        def on_tab_changed(_e=None):
+            on_tab()
+            top.update_idletasks()
+            top.geometry("")                           # 탭마다 필요한 크기가 달라서 창이 따라 맞춘다
+
+        nb.bind("<<NotebookTabChanged>>", on_tab_changed)
+        bot = tk.Frame(top, bg=PANEL)
+        bot.pack(fill="x", padx=px(10), pady=px(8))
+        self.settings_msg = tk.Label(bot, text="바꾸는 즉시 적용돼요", bg=PANEL, fg="#5c5c5c", font=F(9), anchor="w", justify="left", wraplength=px(480))
+        self.settings_msg.pack(side="left", fill="x", expand=True)
+        tk.Button(bot, text="닫기", font=F(9, True), command=lambda: self.close_settings(), relief="groove", padx=px(14),
+                  bg=GREEN, fg="#ffffff").pack(side="right")
+        tk.Button(bot, text="위젯 완전 종료", font=F(9), command=self.quit_from_menu_settings, relief="groove", padx=px(10),
+                  bg=TILE_BG, fg=WHITE).pack(side="right", padx=(0, px(8)))
+        top.protocol("WM_DELETE_WINDOW", self.close_settings)
+        top.bind("<Escape>", lambda e: self.close_settings())
+        top.minsize(px(640), 0)
+        first = tab if tab in self.settings_tabs else "view"
+        nb.select(self.settings_tabs[first])
+        on_tab()                                       # 처음 보일 탭을 먼저 만든다 (창 크기를 정하려고)
+        top.update_idletasks()
+        w, h = max(top.winfo_reqwidth(), px(640)), top.winfo_reqheight()
+        x, y = self.root.winfo_rootx(), self.root.winfo_rooty() + self.root.winfo_height() + px(8)
+        if y + h > top.winfo_screenheight() - px(48):
+            y = max(0, top.winfo_screenheight() - px(48) - h)
+        x = max(0, min(x, top.winfo_screenwidth() - w))
+        top.geometry("+%d+%d" % (x, y))
+        if tab == "menus" and sub:
+            top.after(200, lambda: self.picker_nb.select(self.picker_tabs[sub]) if sub in getattr(self, "picker_tabs", {}) else None)
+
+    def close_settings(self):
+        top = getattr(self, "settings_win", None)
+        self.settings_win = None
+        self.picker = None
+        self.fold_custom_btn = None
+        self.mine_var.set(MINE_ON)                     # «적용» 하지 않고 닫으면 다시 켜야 바뀌는 칸은 원래대로
+        self.lite_var.set(LITE)
+        if top is not None:
+            try:
+                top.destroy()
+            except tk.TclError:
+                pass
+        self.last_active = time.monotonic()
+
+    def quit_from_menu_settings(self):
+        self._pop_t = 0
+        self.quit_from_menu()
+
+    def apply_restart(self):
+        """«다시 켜야 바뀌는 것» (업무전용 칸·가벼운 모드) — 한꺼번에 저장하고 위젯을 한 번만 다시 켠다."""
+        m, l = self.mine_var.get(), self.lite_var.get()
+        if m == MINE_ON and l == LITE:
+            self.settings_note("바뀐 게 없어요", "#5c5c5c")
+            return
+        if self.busy or self.dje_busy or self.sanctn_busy or self.jeopsu_busy or self.upd_busy:
+            self.settings_note("하던 작업이 끝난 뒤 바꿔 주세요", "#c82014")
+            return
+        K.save_state(mine_tile=m, lite=l, lite_asked=True)
+        self.settings_note("바뀐 설정을 적용하려고 위젯을 다시 켜요…", "#5c5c5c")
+        self.save_pos()
+        self.root.after(300, self.relaunch)
+
+    def build_setup_tab(self, f):
+        """환경설정 탭 — 지역·인증서·암호·연락처 (예전 «바로가기_설정창» 과 같은 일을 위젯 안에서)."""
+        for p in (str(K.HERE.parent), str(K.HERE)):
+            if p not in sys.path:
+                sys.path.insert(0, p)
+        import teacher_config
+        from setup_wizard import REGION_CODES, gpki_names
+        import 바로가기_설정 as S
+        old = S.load_old()
+        names = gpki_names()
+        saved = {"pw": False}
+        tk.Label(f, text="🔒 인증서 암호는 이 PC의 «Windows 자격 증명 관리자»에만 저장돼요. 다른 서버로 보내지 않아요.",
+                 bg=PANEL, fg="#166534", font=F(9), anchor="w", justify="left", wraplength=px(560)).pack(fill="x", padx=px(14), pady=(px(10), 0))
+
+        def line(label, sub=""):
+            r = tk.Frame(f, bg=PANEL)
+            r.pack(fill="x", padx=px(14), pady=(px(10), 0))
+            tk.Label(r, text=label, bg=PANEL, fg=WHITE, font=F(9, True), width=14, anchor="nw").pack(side="left", anchor="n")
+            box = tk.Frame(r, bg=PANEL)
+            box.pack(side="left", fill="x", expand=True)
+            return box
+
+        def sub_hint(box, text):
+            lb = tk.Label(box, text=text, bg=PANEL, fg="#7a756a", font=F(8), anchor="w", justify="left", wraplength=px(420))
+            lb.pack(fill="x")
+            return lb
+
+        region_now = old.get("region") if old.get("region") in REGION_CODES else "대전"
+        for name, code in REGION_CODES.items():
+            if "//%s.neis" % code in (old.get("neis_url") or ""):
+                region_now = name
+        box = line("지역 (교육청)")
+        region = ttk.Combobox(box, values=list(REGION_CODES), state="readonly", width=22, font=F(10), height=len(REGION_CODES))
+        region.set(region_now)
+        region.pack(anchor="w")
+        sub_hint(box, "나이스에 접속하는 교육청이에요")
+        box = line("인증서 이름")
+        cert = ttk.Combobox(box, values=names, width=22, font=F(10))
+        cert.set(old.get("cert_name") or (names[0] if names else ""))
+        cert.pack(anchor="w")
+        sub_hint(box, "이 PC에서 찾은 인증서예요" if names else "⚠ 이 PC에서 교육행정 인증서를 못 찾았어요 (C:\\GPKI)")
+        box = line("인증서 암호")
+        pw = tk.Entry(box, show="●", width=24, font=F(10), relief="solid", bd=1)
+        pw.pack(anchor="w")
+        pw_hint = sub_hint(box, "나이스 로그인할 때 넣는 그 암호")
+        box = line("연락처 (선택)")
+        phone = tk.Entry(box, width=20, font=F(10), relief="solid", bd=1)
+        phone.insert(0, old.get("contact", ""))
+        phone.pack(anchor="w")
+        sub_hint(box, "복무·출장 신청서에 적히는 번호. 비워 둬도 돼요")
+        try:
+            MEMO.ime_bind(self.settings_win)
+        except Exception:
+            pass
+
+        def bg_check():                                    # 저장된 암호가 있는지는 뒤에서 확인한다 (읽는 데 1초쯤)
+            try:
+                import keyring
+                ok = bool(old.get("cert_name") and keyring.get_password(teacher_config.KEYRING_SERVICE, old["cert_name"]))
+            except Exception:
+                ok = False
+            saved["pw"] = ok
+            if ok:
+                try:
+                    pw_hint.after(0, lambda: pw_hint.configure(text="이미 저장돼 있어요 — 바꿀 때만 넣으세요"))
+                except Exception:
+                    pass
+
+        threading.Thread(target=bg_check, daemon=True).start()
+
+        def keep(v, d):
+            return v if re.fullmatch(r"\d{1,2}:\d{2}", str(v or "")) else d
+
+        def save():
+            name, p = cert.get().strip(), pw.get()
+            if not name:
+                return self.settings_note("인증서 이름을 넣어 주세요. 나이스 로그인 창에 뜨는 이름이에요.", "#c82014")
+            if not p and not (saved["pw"] and name == old.get("cert_name")):
+                return self.settings_note("인증서 암호를 넣어 주세요.", "#c82014")
+            url = "https://%s.neis.go.kr/jsp/main.jsp" % REGION_CODES[region.get()]
+            try:
+                import keyring  # noqa: F401  (set_password 를 쓰기 전에 읽어 둔다)
+                S.save_settings(url, name, p, keep(old.get("work_start"), "08:00"), keep(old.get("work_end"), "16:00"), phone.get().strip())
+                S.make_shortcuts()
+            except Exception as e:
+                return self.settings_note("저장하지 못했어요: %s" % str(e)[:120], "#c82014")
+            pw.delete(0, "end")
+            changed = region.get() != region_now
+            if changed:
+                self.settings_note("✅ 저장했어요. 지역이 바뀌어 위젯을 다시 켜요…")
+                self.save_pos()
+                self.root.after(600, self.relaunch)
+            else:
+                self.settings_note("✅ 저장했어요. 나이스 로그인에 바로 쓰여요.")
+
+        br = tk.Frame(f, bg=PANEL)
+        br.pack(fill="x", padx=px(14), pady=(px(14), px(10)))
+        tk.Button(br, text="저장", font=F(9, True), command=save, relief="groove", padx=px(14), bg=GREEN, fg="#ffffff").pack(side="left")

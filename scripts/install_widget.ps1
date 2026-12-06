@@ -34,6 +34,8 @@ robocopy $t $kit /E /XD .venv "chrome_profile*" /NFL /NDL /NJH /NJS /NP | Out-Nu
 if ($LASTEXITCODE -ge 8) { Write-Host "  X 파일을 복사하지 못했습니다 (robocopy $LASTEXITCODE)" -ForegroundColor Red; exit 1 }
 Get-ChildItem $kit -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notlike "*\.venv\*" } | Unblock-File
 Remove-Item $t -Recurse -Force -ErrorAction SilentlyContinue
+# 새로 설치했으니 끊긴 업데이트 표시는 지운다 (남겨 두면 위젯이 켜질 때 옛 백업으로 되돌려 버린다)
+Remove-Item "$kit-update-pending.json" -Force -ErrorAction SilentlyContinue
 Write-Host "  OK" -ForegroundColor Green
 
 # 3) 키트 설치(파이썬·패키지·크롬 제어 도구) 후 설정 창 — 지역·인증서·암호는 선생님이 직접
