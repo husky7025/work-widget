@@ -26,6 +26,8 @@ class TileOrderMixin:
             self.tile_group[cv] = "clock"
         for cv in self.slot_tiles.values():
             self.tile_group[cv] = "slot"
+        for cv in self.tile_group:
+            self.tile_cell(cv)                      # 지금 자리를 먼저 기억해 둔다
         self.slot_default = {n: self.tile_cell(cv) for n, cv in self.slot_tiles.items()}
         for cv in self.tile_group:
             cv.bind("<ButtonPress-1>", self.arr_press, add="+")
@@ -41,7 +43,9 @@ class TileOrderMixin:
     @staticmethod
     def tile_cell(cv):
         gi = cv.grid_info()
-        return (int(gi["row"]), int(gi["column"]))
+        if gi:                                      # 꺼 둔(grid_remove) 카드는 빈 값이 와서, 마지막으로 본 자리를 기억해 둔다
+            cv._cell = (int(gi["row"]), int(gi["column"]))
+        return cv._cell
 
     def tile_order_apply(self, saved):
         """저장된 자리를 적용한다. 지금 칸 구성(이름·자리)과 맞지 않으면 처음 배치 그대로 둔다."""
@@ -78,6 +82,7 @@ class TileOrderMixin:
         """처음 배치로 되돌린다."""
         self.arr_clear()
         self.tile_order_apply(None)
+        self.apply_clock(save=False)                # 자리를 다시 놓으면 꺼 둔 카드도 나타나서, 끈 카드를 다시 뺀다
         try:
             K.save_state(tile_pos={})
         except Exception as e:

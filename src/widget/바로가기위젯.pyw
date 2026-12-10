@@ -945,6 +945,12 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
         jc.bind("<Leave>", lambda e: jc.itemconfigure("edge", outline=EDGE, fill=TILE_BG))
         self.jeopsu_busy = False
         self.opa_var = tk.IntVar(value=int(round(self.opacity * 10) * 10))
+        # 단추 카드 보이기·끄기 (⚙ → 화면) — 끈 카드는 빠지고 남은 카드끼리 붙는다. 저장: tiles_hidden (끈 카드 이름 목록)
+        self.tile_label = {b[0]: b[2] for b in buttons}
+        self.tile_label["sanctn"] = "결재대기"
+        self.tile_label["jeopsu"] = "기관접수"
+        hid = st.get("tiles_hidden") if isinstance(st.get("tiles_hidden"), list) else []
+        self.tile_vars = {k: tk.BooleanVar(value=k not in hid) for k in self.slot_tiles}
 
         self.status = tk.Label(self.root, text="", bg=PANEL, fg="#c82014", font=F(8), anchor="w")
         self.status.pack(fill="x", padx=PAD + px(2), pady=(px(6), 0))
@@ -1131,6 +1137,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
     def apply_clock(self, save=True):
         self.close_sub()
         on = [k for k in CLOCK_KEYS if self.clock_vars[k].get()]
+        self.tiles_grid()
         for k in CLOCK_KEYS:
             cv = self.clock[k][0]
             if k in on:
@@ -1141,7 +1148,10 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
             self.clock_row.grid()
         else:
             self.clock_row.grid_remove()
-        self.base_h = SIZE_H if (on or MINE_ON) else SIZE_H - (TILE + GAP)   # 업무전용 배치는 윗줄에 기관접수대기 칸이 있어서 높이 그대로
+        rows = {self.tile_cell(cv)[0] for k, cv in self.slot_tiles.items() if self.tile_vars[k].get()}   # 단추 카드가 있는 줄 (업무전용 배치는 윗줄에도 기관접수 칸이 있을 수 있다)
+        if on:
+            rows.add(0)
+        self.base_h = SIZE_H - (TILE + GAP) * (2 - len(rows & {0, 2}))     # 카드가 하나도 없는 줄은 높이에서 뺀다
         self.base_h += self.memo_extra() + self.cal_extra()
         self.set_height(self.base_h, self.home_fit(self.base_h))     # 달력으로 길어져 화면 아래로 넘치면 올린다
         if save:
@@ -1150,6 +1160,29 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
             except Exception:
                 pass
             self.keep_visible()
+
+    # ── 단추 카드 켜기·끄기 (업무포털·나이스·에듀파인·DJE·업무전용·결재대기·기관접수) ──
+    def tiles_grid(self):
+        """꺼 둔 단추 카드는 화면에서 빼고, 켠 카드는 제자리에 다시 놓는다 (자리 정보는 그대로 기억된다)."""
+        for k, cv in self.slot_tiles.items():
+            if self.tile_vars[k].get():
+                cv.grid()
+            else:
+                cv.grid_remove()
+
+    def set_all_tiles(self, on):
+        for v in self.tile_vars.values():
+            v.set(on)
+        self.apply_tiles()
+
+    def apply_tiles(self):
+        self.arr_clear()
+        self.apply_clock(save=False)                      # 카드를 빼고 넣고 → 위젯 높이 다시 맞추기
+        try:
+            K.save_state(tiles_hidden=[k for k, v in self.tile_vars.items() if not v.get()])
+        except Exception as e:
+            K.log_line("업무위젯 카드 보이기 저장 오류 %s" % type(e).__name__)
+        self.keep_visible()
 
     @staticmethod
     def chev_pts(up):

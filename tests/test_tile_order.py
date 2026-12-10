@@ -67,5 +67,53 @@ class TileOrder(unittest.TestCase):
         self.assertEqual(w.tile_cell(w.slot_tiles["portal"]), w.slot_default["portal"])
 
 
+
+class TileVisible(unittest.TestCase):
+    def make(self, **st):
+        self.W, self.w = harness.make(st)
+        self.addCleanup(harness.close, self.w)
+        return self.w
+
+    def test_hide_show_and_persist(self):
+        w = self.make()
+        w.root.update()
+        h0 = w.base_h
+        w.tile_vars["portal"].set(False)
+        w.apply_tiles(); w.root.update()
+        self.assertFalse(w.slot_tiles["portal"].winfo_ismapped())
+        self.assertEqual(self.W.K.load_state()["tiles_hidden"], ["portal"])
+        self.assertEqual(w.base_h, h0)                       # 한 줄에 아직 카드가 있으니 높이 그대로
+        w.tile_vars["portal"].set(True)
+        w.apply_tiles(); w.root.update()
+        self.assertTrue(w.slot_tiles["portal"].winfo_ismapped())
+        self.assertEqual(self.W.K.load_state()["tiles_hidden"], [])
+
+    def test_all_off_shrinks_and_restore(self):
+        w = self.make()
+        h0 = w.base_h
+        w.set_all_tiles(False); w.root.update()
+        self.assertLess(w.base_h, h0)
+        w.set_all_tiles(True); w.root.update()
+        self.assertEqual(w.base_h, h0)
+
+    def test_saved_hidden_loaded_and_reset_keeps_hidden(self):
+        w = self.make(tiles_hidden=["neis"])
+        w.root.update()
+        self.assertFalse(w.slot_tiles["neis"].winfo_ismapped())
+        w.tile_order_reset(); w.root.update()
+        self.assertFalse(w.slot_tiles["neis"].winfo_ismapped())
+
+    def test_arrange_with_hidden_card(self):
+        w = self.make(tiles_hidden=["neis"])
+        w.root.update()
+        a, b = w.slot_tiles["portal"], w.slot_tiles["sanctn"]
+        w.arrange_start()
+        Ev_ = Ev
+        ax, ay = a.winfo_rootx() + 5, a.winfo_rooty() + 5
+        bx, by = b.winfo_rootx() + 5, b.winfo_rooty() + 5
+        w.arr_press(Ev_(a, ax, ay)); w.arr_move(Ev_(a, bx, by)); w.arr_release(Ev_(a, bx, by))
+        w.arrange_stop()
+        self.assertIn("neis", self.W.K.load_state()["tile_pos"]["slots"])
+
 if __name__ == "__main__":
     unittest.main()

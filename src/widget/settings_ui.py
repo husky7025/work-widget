@@ -98,6 +98,19 @@ class SettingsMixin:
             button(br, "모두 끄기", lambda: self.set_all_clock(False))
             if not MINE_ON:
                 hint(c, "모두 끄면 위젯이 작아져요")
+            c = row(f, "단추 카드")
+            kinds = list(self.slot_tiles)
+            for i in range(0, len(kinds), 4):
+                tr = tk.Frame(c, bg=PANEL)
+                tr.pack(fill="x")
+                for k in kinds[i:i + 4]:
+                    tk.Checkbutton(tr, text=self.tile_label.get(k, k), variable=self.tile_vars[k], command=self.apply_tiles, bg=PANEL,
+                                   activebackground=PANEL, fg=WHITE, font=F(9), selectcolor=TILE_BG).pack(side="left", padx=(0, px(6)))
+            br = tk.Frame(c, bg=PANEL)
+            br.pack(fill="x", pady=(px(4), 0))
+            button(br, "모두 켜기", lambda: self.set_all_tiles(True))
+            button(br, "모두 끄기", lambda: self.set_all_tiles(False))
+            hint(c, "끈 카드는 빠지고 남은 카드끼리 붙어요. 다시 켜면 원래 자리로 돌아와요")
             c = row(f, "카드 자리")
             br = tk.Frame(c, bg=PANEL)
             br.pack(fill="x")
