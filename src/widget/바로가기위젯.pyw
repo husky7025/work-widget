@@ -781,9 +781,10 @@ def load_part(name, cls):
 
 SettingsMixin = load_part("settings_ui.py", "SettingsMixin")
 PickerMixin = load_part("picker_ui.py", "PickerMixin")
+TileOrderMixin = load_part("tile_order.py", "TileOrderMixin")
 
 
-class Widget(SettingsMixin, PickerMixin):
+class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
     def __init__(self):
         st = K.load_state()
         self.root = tk.Tk()
@@ -874,6 +875,8 @@ class Widget(SettingsMixin, PickerMixin):
             self.clock[key] = (c, num)
             self.clock_vars[key] = tk.BooleanVar(value=self.clock_on[key])
         # 아랫줄: 단추 4 + 업무전용 ▾ + 결재대기 칸 (투명도는 ⚙ 메뉴)
+        self.slot_tiles = {}         # 자리를 바꿀 수 있는 단추 카드들 (이름 → 칸)
+        self.arranging = False       # 카드 자리 바꾸는 중 (tile_order.py)
         self.sub_tiles = {}          # 펼침 단추(나이스 ▾ · 에듀파인 ▾ · 업무전용 ▾)의 칸
         self.sub_open = None         # 지금 펼친 단추 (없으면 None)
         self.sub_frame = None
@@ -903,6 +906,7 @@ class Widget(SettingsMixin, PickerMixin):
         lab_font = min((fit_font(b[2], TILE - px(8)) for b in buttons), key=lambda f: f[1])   # 다섯 칸 모두 같은 크기로
         for i, (kind, icon, label) in enumerate(buttons):
             c = self.make_tile(grid, 2, i, hand=True)
+            self.slot_tiles[kind] = c
             acc, badge, tint = ACCENT[kind]
             c.create_oval(TILE // 2 - px(14), px(7), TILE // 2 + px(14), px(35), fill=badge, outline="")
             c.create_text(TILE // 2, px(21), text=icon, fill=acc, font=("Segoe UI Emoji", FS(14)))
@@ -917,6 +921,7 @@ class Widget(SettingsMixin, PickerMixin):
             c.bind("<Leave>", lambda e, w=c, k=kind: self.sub_open != k and w.itemconfigure("edge", outline=EDGE, fill=TILE_BG))
         sc = self.make_tile(grid, 2, 5 if MINE_ON else 4, hand=True)
         self.sanctn_cv = sc
+        self.slot_tiles["sanctn"] = sc
         self.sanctn_num = sc.create_text(TILE // 2, px(17), text="--", fill="#a8a49b", font=F(17, True))
         self.sanctn_lab = sc.create_text(TILE // 2, px(44), text="에듀파인\n결재대기", fill=WHITE, font=F(8, True), justify="center")
         sc.bind("<Button-1>", lambda e: self.click("sanctn"))                 # 눌러서 결재대기함 열기
@@ -931,6 +936,7 @@ class Widget(SettingsMixin, PickerMixin):
         # 기관접수대기 칸 — 숫자는 30분마다 읽고(check_jeopsu.py), 누르면 그 화면을 연다(open_jeopsu.py)
         jc = self.make_tile(grid, *((0, 5) if MINE_ON else (2, 5)), hand=True)
         self.jeopsu_cv = jc
+        self.slot_tiles["jeopsu"] = jc
         self.jeopsu_num = jc.create_text(TILE // 2, px(17), text="--", fill="#a8a49b", font=F(17, True))
         jc.create_text(TILE // 2, px(44), text="교데통\n기관접수", fill=WHITE, font=F(8, True), justify="center")
         jc.bind("<Button-1>", lambda e: self.click("jeopsu"))
@@ -942,6 +948,7 @@ class Widget(SettingsMixin, PickerMixin):
 
         self.status = tk.Label(self.root, text="", bg=PANEL, fg="#c82014", font=F(8), anchor="w")
         self.status.pack(fill="x", padx=PAD + px(2), pady=(px(6), 0))
+        self.tile_order_init(st)                  # 카드를 끌어 바꾼 자리 되살리기 (v0.19)
         self.build_memo(st)
         self.build_cal(st)
         for w in (self.root, self.bgc, bar, self.title_lb, grid, self.status):
@@ -1158,6 +1165,8 @@ class Widget(SettingsMixin, PickerMixin):
 
     # ── 펼침 단추 (나이스 ▾ · 에듀파인 ▾) — 아래로 한 줄 펼치고, 화면 아래가 모자라면 위로 펼친다 ──
     def toggle_sub(self, kind):
+        if self.arranging:
+            return
         was = self.sub_open
         self.close_sub()
         if was != kind:
@@ -1812,6 +1821,8 @@ class Widget(SettingsMixin, PickerMixin):
         w.bind("<ButtonRelease-1>", self.release, add="+")
 
     def press(self, e):
+        if self.arranging and e.widget in self.tiles:     # 카드를 끄는 중이면 위젯이 따라 움직이지 않게
+            return
         try:
             if str(e.widget.cget("cursor")) == "hand2":      # ✕ – ⚙ 📍 · 단추 칸을 누른 것은 끌기가 아니다 (위로 번져 올라온 누름)
                 return
@@ -1856,6 +1867,8 @@ class Widget(SettingsMixin, PickerMixin):
         self.status.configure(text=text, fg=color)
 
     def click(self, kind):
+        if self.arranging:                          # 카드 자리 바꾸는 동안은 눌러도 열리지 않는다
+            return
         is_dje = (kind == "dje")
         if is_dje:
             # DJE 메신저는 크롬(포털 탭)을 쓰지 않으니 포털·건수 작업과 따로 돈다. DJE끼리만 겹치지 않게 한다.
@@ -2697,7 +2710,7 @@ class Widget(SettingsMixin, PickerMixin):
 
     def fold_blocked(self):
         """지금 접으면 안 되는 때 — 쓰는 중으로 본다."""
-        if self.dragging or self.sub_open or self.busy or self.dje_busy or self.menu_open or self.bdrag:
+        if self.dragging or self.arranging or self.sub_open or self.busy or self.dje_busy or self.menu_open or self.bdrag:
             return True
         if self.root.state() != "normal":
             return True

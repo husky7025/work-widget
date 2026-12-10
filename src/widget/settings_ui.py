@@ -98,6 +98,12 @@ class SettingsMixin:
             button(br, "모두 끄기", lambda: self.set_all_clock(False))
             if not MINE_ON:
                 hint(c, "모두 끄면 위젯이 작아져요")
+            c = row(f, "카드 자리")
+            br = tk.Frame(c, bg=PANEL)
+            br.pack(fill="x")
+            self.arr_btn = button(br, "끝내기" if self.arranging else "자리 바꾸기", self.toggle_arrange, primary=True)
+            button(br, "처음 배치로", self.on_tile_reset)
+            hint(c, "카드를 끌어 다른 카드 위에 놓으면 둘의 자리가 바뀌어요. 시계 카드끼리, 단추 카드끼리 바꿀 수 있어요")
             c = row(f, "투명도")
             rr = tk.Frame(c, bg=PANEL)
             rr.pack(fill="x")
@@ -224,7 +230,18 @@ class SettingsMixin:
         if tab == "menus" and sub:
             top.after(200, lambda: self.picker_nb.select(self.picker_tabs[sub]) if sub in getattr(self, "picker_tabs", {}) else None)
 
+    def toggle_arrange(self):
+        if self.arranging:
+            self.arrange_stop()
+        else:
+            self.arrange_start()
+
+    def on_tile_reset(self):
+        self.tile_order_reset()
+        self.settings_note("카드 자리를 처음 배치로 되돌렸어요")
+
     def close_settings(self):
+        self.arrange_stop()
         top = getattr(self, "settings_win", None)
         self.settings_win = None
         self.picker = None
