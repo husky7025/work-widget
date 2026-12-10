@@ -4,7 +4,7 @@
 키트의 «바로가기위젯.pyw» 를 이 파일로 바꿔 끼워 쓴다 (설치 파일이 원본을 «바로가기위젯_원본.pyw» 로 보관한다).
 한 개만 뜨기·바탕화면/시작프로그램 바로가기·설정 창의 «위젯 켜기»·화면 밖 되돌리기는 원본의 것을 그대로 가져다 쓴다.
 
-단추는 키트 폴더의 open_portal.py · open_neis.py · open_gian.py · open_pumui.py 를 돌리고, 결재대기 칸은 check_sanctn.py(읽기만)를 30분마다 돌린다.
+단추는 키트 폴더의 open_portal.py · open_neis.py · open_gian.py · open_pumui.py 를 돌리고, 결재대기 칸은 check_sanctn.py(읽기만)를 켠 지 5분·10분 뒤, 그 뒤 30분마다 돌린다.
   업무포털 — 인증서 로그인 후 업무포털 메인 화면까지
   나이스   — 인증서 로그인 후 나이스 화면까지
   내부기안 — 에듀파인 공용서식 «표준 서식(결재4인,협조4인)» 빈 기안 창
@@ -433,6 +433,8 @@ def clock_saved_on(saved):
         s.update(("mo", "dd"))
     return {k: k in s for k in CLOCK_KEYS}
 SANCTN_EVERY_MS =30 * 60 * 1000        # 에듀파인 결재대기 건수를 30분마다 읽는다 (읽기만 함)
+COUNTS_FIRST_MS = 5 * 60 * 1000        # 위젯을 켠 지 5분 뒤 1차 읽기, 그 5분 뒤(켠 지 10분) 2차 읽기, 이후 30분마다
+COUNTS_SECOND_GAP_MS = 5 * 60 * 1000
 JOB_TIMEOUT_S = 6 * 60                   # 로그인·화면 열기·칸 채우기 한 번에 쓸 수 있는 가장 긴 시간 (넘으면 끊는다)
 DJE_TIMEOUT_S = 150
 CHROME_PORT = 9324                       # 위젯 크롬 원격 디버깅 포트 (check_sanctn.PORT 와 같다)
@@ -2388,9 +2390,14 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
         self.say("결재대기 알림을 켰어요" if self.notify_on else "결재대기 알림을 껐어요", "#00754A" if self.notify_on else "#5c5c5c")
 
     def counts_loop(self):
-        """30분마다 결재대기·기관접수대기를 한 번에 읽는다 (check_counts.py · 파이썬·크롬 연결을 한 번만 띄운다).
-        다른 작업 중이라 못 읽었으면 1분 뒤 다시 본다."""
-        self.root.after(SANCTN_EVERY_MS if self.refresh_counts() else 60_000, self.counts_loop)
+        """켠 지 5분 뒤 1차, 10분 뒤 2차, 그 뒤로 30분마다 결재대기·기관접수대기를 한 번에 읽는다 (check_counts.py · 파이썬·크롬 연결을 한 번만 띄운다).
+        다른 작업 중이라 못 읽었으면 1분 뒤 다시 본다(그 차례는 세지 않는다)."""
+        if not self.refresh_counts():
+            self.root.after(60_000, self.counts_loop)
+            return
+        n = getattr(self, "counts_n", 0)
+        self.counts_n = n + 1
+        self.root.after(COUNTS_SECOND_GAP_MS if n == 0 else SANCTN_EVERY_MS, self.counts_loop)
 
     def refresh_counts_now(self):
         """칸 오른쪽 클릭 — 결재대기·기관접수대기를 지금 한 번 읽는다."""
@@ -3115,7 +3122,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
         if self.dje_auto and is_daejeon() and K.configured():
             self.root.after(1_000, lambda: self.dje_watch(time.time() + 600))  # 켠 지 1초 뒤부터 DJE 메신저를 지켜보다 뜨면 자동 로그인 (체크했을 때만)
         if not LITE:                                         # 가벼운 모드는 자동으로 읽지 않는다 (칸 오른쪽 클릭 · 화면을 열 때만)
-            self.root.after(30_000, self.counts_loop)       # 켠 지 30초 뒤 첫 읽기 (그 사이 업무포털 로그인을 마칠 시간) — 결재대기·기관접수 한 번에
+            self.root.after(COUNTS_FIRST_MS, self.counts_loop)   # 켠 지 5분 뒤 1차 읽기 → 10분 뒤 2차 → 이후 30분마다 — 결재대기·기관접수 한 번에
         elif K.configured():
             self.root.after(2_000, lambda: self.say("가벼운 모드 · 결재대기·기관접수 숫자는 칸을 오른쪽 클릭하면 읽어요", "#5c5c5c"))
         if not LITE and not K.load_state().get("lite_asked") and low_spec():
