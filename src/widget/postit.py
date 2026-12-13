@@ -302,6 +302,7 @@ class MemoStrip(tk.Frame):
         self._save, self.notify, self.topmost = save, notify, topmost
         self.wins = {}
         self.save_job = None
+        self.dirty = self.save_failed = False
         self.active = True
         tk.Label(self, text="📝", bg=bg, font=font(9)).pack(side="left", padx=(px(2), px(2)))
         self.chips = tk.Frame(self, bg=bg)
@@ -314,20 +315,32 @@ class MemoStrip(tk.Frame):
 
     # 저장 (글자를 칠 때마다가 아니라 잠깐 멈추면)
     def changed(self, now=False):
+        self.dirty = True
+        if now:
+            return self.flush()
+        if self.save_job:
+            self.after_cancel(self.save_job)
+        self.save_job = self.after(700, self.flush)
+
+    def flush(self):
         if self.save_job:
             self.after_cancel(self.save_job)
             self.save_job = None
-        if now:
-            self.flush()
-        else:
-            self.save_job = self.after(700, self.flush)
-
-    def flush(self):
-        self.save_job = None
+        if not self.dirty:
+            return True
         try:
             self._save(self.memos)
         except Exception:
-            pass
+            self.save_job = self.after(10000, self.flush)
+            if not self.save_failed:
+                self.save_failed = True
+                self.notify("메모를 저장하지 못했어요", "10초 뒤 다시 시도합니다. 저장될 때까지 위젯을 열어 두세요.")
+            return False
+        self.dirty = False
+        if self.save_failed:
+            self.save_failed = False
+            self.notify("메모 저장 완료", "저장하지 못했던 변경 사항을 저장했어요.")
+        return True
 
     def find(self, mid):
         return next((m for m in self.memos if m["id"] == mid), None)

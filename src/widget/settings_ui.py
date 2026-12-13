@@ -42,7 +42,7 @@ class SettingsMixin:
         except Exception:
             pass
         sty = ttk.Style(top)
-        sty.configure("TNotebook.Tab", font=F(9, True), padding=(px(10), px(4)))
+        sty.configure("TNotebook.Tab", font=F(9, True), padding=(px(6), px(4)))
         nb = ttk.Notebook(top)
         nb.pack(fill="both", expand=True, padx=px(10), pady=(px(10), 0))
         self.settings_nb, self.settings_tabs = nb, {}
@@ -178,6 +178,26 @@ class SettingsMixin:
         def build_menus(f):
             self.open_picker(parent=f)
 
+        def build_backup(f):
+            self.backup_var = tk.BooleanVar(value=bool(K.load_state().get("auto_backup", True)))
+            self.merge_var = tk.BooleanVar(value=True)
+            c = row(f, "자동 백업")
+            check(c, "하루 한 번 백업 · 최근 7일 보관", self.backup_var, self.toggle_backup)
+            self.backup_label = tk.Label(c, bg=PANEL, fg=GREEN, font=F(9), anchor="w")
+            self.backup_label.pack(fill="x", pady=px(4))
+            self.backup_status()
+            button(c, "자동 백업 폴더 열기", self.open_backups)
+            c = row(f, "내보내기")
+            hint(c, "메모·일정·바로가기·카드 배치·화면 설정을 JSON 파일로 저장합니다.")
+            hint(c, "인증서 암호는 제외됩니다. 내용은 암호화되지 않으니 안전하게 보관하세요.")
+            button(c, "지금 백업하기", self.export_backup, primary=True)
+            c = row(f, "복원 방법")
+            radio(c, "병합   ·   새 메모와 일정만 추가", self.merge_var, True, None, side="top")
+            radio(c, "교체   ·   파일에 포함된 자료와 설정 덮어쓰기", self.merge_var, False, None, side="top")
+            hint(c, "복원 전 자료는 자동 백업 폴더에 따로 보관됩니다. 복원 후 위젯이 다시 시작됩니다.")
+            hint(c, "자동 백업과 복원 전 파일은 위젯을 삭제하면 지워집니다.")
+            button(c, "백업 파일 불러오기", self.restore_backup)
+
         # ── 도움말·업데이트 ──
         def build_help(f):
             c = row(f, "도움말")
@@ -200,6 +220,8 @@ class SettingsMixin:
         add_tab("browser", "  브라우저  ", build_browser)
         add_tab("setup", "  환경설정  ", build_setup)
         add_tab("menus", "  펼침 메뉴  ", build_menus)
+        if hasattr(self, "backup_loop"):
+            add_tab("backup", " 백업·복원 ", build_backup)
         add_tab("help", "  도움말·업데이트  ", build_help)
 
         def on_tab(_e=None):

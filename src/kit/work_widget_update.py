@@ -280,7 +280,7 @@ def _restore(kit, backup, added):
         if not (Path(backup) / rel).exists():
             try:
                 f.unlink()
-            except OSError:
+            except FileNotFoundError:
                 pass
 
 
@@ -322,15 +322,20 @@ def apply(kit, m, log=lambda s: None):
             z.extractall(new)
         if local_version(new) != m["version"] or not (new / "widget" / "install.ps1").exists():
             raise RuntimeError("묶음 내용이 버전 정보와 맞지 않습니다")
-        old_req = (kit / "requirements.txt").read_bytes() if (kit / "requirements.txt").exists() else b""
         backup, mark = _backup(kit), _pending(kit)
-        if mark.exists():                  # 지난번 끊긴 업데이트가 아직 안 되돌려졌다 — 그 백업을 덮어쓰기 전에 먼저 되돌린다
+        if mark.exists():
             try:
-                recover(kit)
-            except Exception:              # 되돌릴 백업이 없으면 이번에 모든 파일을 새로 덮어쓰는 것이 곧 복구다
+                backup.stat()
+            except FileNotFoundError:
+                # 백업 자체가 없을 때만 새 묶음으로 복구한다.
                 mark.unlink()
+            else:
+                log("이전 업데이트 복구 중")
+                recover(kit)  # 잠금·읽기 오류 때는 표시와 기존 백업을 보존한다.
+        req = kit / "requirements.txt"
+        old_req = req.read_bytes() if req.exists() else b""
         if backup.exists():
-            shutil.rmtree(backup, ignore_errors=True)
+            shutil.rmtree(backup)
         log("지금 버전 백업 중")
         _copy_tree(kit, backup)
         added = [rel.as_posix() for rel in _files(new) if not (kit / rel).exists()]
@@ -339,7 +344,7 @@ def apply(kit, m, log=lambda s: None):
         try:
             log("새 파일로 바꾸는 중")
             _copy_tree(new, kit)
-            if (kit / "requirements.txt").read_bytes() != old_req:
+            if req.read_bytes() != old_req:
                 log("필요한 패키지 설치 중")
                 py = kit / ".venv" / "Scripts" / "python.exe"
                 r = subprocess.run([str(py), "-m", "pip", "install", "-r", str(kit / "requirements.txt"), "--quiet"],

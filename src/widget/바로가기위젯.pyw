@@ -786,7 +786,11 @@ PickerMixin = load_part("picker_ui.py", "PickerMixin")
 TileOrderMixin = load_part("tile_order.py", "TileOrderMixin")
 
 
-class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
+BackupMixin = load_part("backup_ui.py", "BackupMixin")
+TodayMixin = load_part("today_ui.py", "TodayMixin")
+
+
+class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin):
     def __init__(self):
         st = K.load_state()
         self.root = tk.Tk()
@@ -874,6 +878,9 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
             else:
                 num = c.create_text(TILE // 2, px(26), text="--", fill=GREEN if key == "ss" else WHITE,
                                     font=F(13 if wide else 18, True))
+            if key in ("md", "dd", "mo") and hasattr(self, "open_today"):
+                c.bind("<Enter>", lambda e: self.show_tip(e.widget, "클릭해서 오늘 할 일 보기"), add="+")
+                c.bind("<Leave>", lambda e: self.hide_tip(), add="+")
             self.clock[key] = (c, num)
             self.clock_vars[key] = tk.BooleanVar(value=self.clock_on[key])
         # 아랫줄: 단추 4 + 업무전용 ▾ + 결재대기 칸 (투명도는 ⚙ 메뉴)
@@ -946,6 +953,11 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
         jc.bind("<Enter>", lambda e: jc.itemconfigure("edge", outline="#2b5148", fill="#eef6f2"))
         jc.bind("<Leave>", lambda e: jc.itemconfigure("edge", outline=EDGE, fill=TILE_BG))
         self.jeopsu_busy = False
+        self.count_times = {}
+        self.count_errors = {}
+        for card, key in ((sc, "sanctn"), (jc, "jeopsu")):
+            card.bind("<Enter>", lambda e, k=key: self.show_tip(e.widget, self.count_info(k)), add="+")
+            card.bind("<Leave>", lambda e: self.hide_tip(), add="+")
         self.opa_var = tk.IntVar(value=int(round(self.opacity * 10) * 10))
         # 단추 카드 보이기·끄기 (⚙ → 화면) — 끈 카드는 빠지고 남은 카드끼리 붙는다. 저장: tiles_hidden (끈 카드 이름 목록)
         self.tile_label = {b[0]: b[2] for b in buttons}
@@ -994,6 +1006,8 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
         if is_daejeon():                      # DJE 메신저는 대전교육청용 — 지역이 대전일 때만 설정에 보인다
             self.dje_auto_var = tk.BooleanVar(value=self.dje_auto)
         self.m = tk.Menu(self.root, tearoff=0, font=F(10))
+        if hasattr(self, "open_today"):
+            self.m.add_command(label="오늘 할 일", command=self.open_today)
         self.m.add_command(label="설정 열기", command=self.open_settings)
         self.m.add_separator()
         self.m.add_command(label="위젯 완전 종료", command=self.quit_from_menu)
@@ -1795,18 +1809,28 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
             return
         self.say("✅ «%s» 열었어요" % name, "#00754A")
 
-    def show_tip(self):
+    def count_info(self, key):
+        last = self.count_times.get(key, "아직 없음")
+        if getattr(self, key + "_busy"):
+            status = "조회 중"
+        else:
+            status = self.count_errors.get(key, "오른쪽 클릭으로 새로고침")
+        return "마지막 성공 " + last + "\n" + status
+
+    def show_tip(self, anchor=None, text=CREDIT):
+        anchor = anchor or self.title_lb
         self.hide_tip()
         t = tk.Toplevel(self.root)
         t.overrideredirect(True)
         t.attributes("-topmost", True)
-        tk.Label(t, text=CREDIT, bg="#fffdf7", fg="#6b6b6b", font=F(8), padx=px(6), pady=px(2),
+        tk.Label(t, text=text, bg="#fffdf7", fg="#6b6b6b", font=F(8), padx=px(6), pady=px(2),
                  highlightthickness=1, highlightbackground="#d6d1c6").pack()
         t.update_idletasks()
-        x = self.title_lb.winfo_rootx()
-        y = self.title_lb.winfo_rooty() - t.winfo_reqheight() - px(4)
+        x = anchor.winfo_rootx()
+        y = anchor.winfo_rooty() - t.winfo_reqheight() - px(4)
         if y < 0:
-            y = self.title_lb.winfo_rooty() + self.title_lb.winfo_height() + px(4)
+            y = anchor.winfo_rooty() + anchor.winfo_height() + px(4)
+        x, y = K.fit_on_screen(x, y, t.winfo_reqwidth(), t.winfo_reqheight())
         t.geometry("+%d+%d" % (x, y))
         self.tip = t
 
@@ -1863,12 +1887,16 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
                 return
         except Exception:
             pass
+        self.date_click = not self.arranging and any(
+            key in ("md", "dd", "mo") and e.widget is tile[0] for key, tile in self.clock.items())
         self.dragging = True
         self.sx, self.sy = e.x_root, e.y_root
         self.wx, self.wy = self.root.winfo_x(), self.root.winfo_y()
 
     def drag(self, e):
         if self.dragging:
+            if abs(e.x_root - self.sx) + abs(e.y_root - self.sy) > px(4):
+                self.date_click = False
             self.root.geometry("+%d+%d" % (self.wx + e.x_root - self.sx, self.wy + e.y_root - self.sy))
 
     def release(self, e):
@@ -1879,6 +1907,10 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
             self.cal_lift = 0
         self.keep_visible()
         self.save_pos()
+        if getattr(self, "date_click", False) and not self.arranging and hasattr(self, "open_today"):
+            self.date_click = False
+            self.hide_tip()
+            self.open_today()
 
     def save_pos(self):
         """제자리를 적는다 — 달력 때문에 올려 둔 만큼(cal_lift)은 빼고 원래 자리로"""
@@ -1905,6 +1937,9 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
         if self.arranging:                          # 카드 자리 바꾸는 동안은 눌러도 열리지 않는다
             return
         is_dje = (kind == "dje")
+        if self.busy == "업데이트 중":
+            self.say("업데이트가 끝난 뒤 다시 눌러 주세요")
+            return
         if is_dje:
             # DJE 메신저는 크롬(포털 탭)을 쓰지 않으니 포털·건수 작업과 따로 돈다. DJE끼리만 겹치지 않게 한다.
             if self.dje_busy:
@@ -2050,6 +2085,8 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
                 self.say("키트에 check_sanctn.py 가 없습니다 — 업무위젯 설치를 다시 실행하세요")
             return
         if not K.configured():
+            if manual:
+                self.say("⚙ → 환경설정 (지역·인증서·암호)부터 해 주세요")
             return
         self.sanctn_busy = True
         self.sanctn_cv.itemconfigure(self.sanctn_num, fill="#a8a49b")
@@ -2076,6 +2113,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
     def show_sanctn(self, res, reason, manual):
         self.sanctn_busy = False
         hm = datetime.now().strftime("%H:%M")
+        self.record_count("sanctn", res, reason)
         if res:
             wait, urgent = res
             color = "#c82014" if urgent else ("#b7791f" if wait else GREEN)
@@ -2367,7 +2405,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
         except Exception:
             return
         if seen:
-            if not self.dje_busy:
+            if not self.dje_busy and self.busy != "업데이트 중":
                 self.click("dje")               # 켜져 있으면 바로 로그인 (이미 로그인돼 있으면 스크립트가 알아서 건너뜀)
                 return
         if time.time() < until:
@@ -2400,23 +2438,26 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
         self.root.after(COUNTS_SECOND_GAP_MS if n == 0 else SANCTN_EVERY_MS, self.counts_loop)
 
     def refresh_counts_now(self):
-        """칸 오른쪽 클릭 — 결재대기·기관접수대기를 지금 한 번 읽는다."""
-        if self.sanctn_busy or self.jeopsu_busy or self.busy:
-            self.say("다른 작업이 끝난 뒤 다시 눌러 주세요", "#c82014")
-        elif not K.configured():
-            self.say("⚙ → 환경설정 (지역·인증서·암호)부터 해 주세요", "#c82014")
-        else:
-            self.refresh_counts()
-            self.say("결재대기·기관접수 숫자를 읽고 있어요…", "#5c5c5c")
+        self.refresh_counts(manual=True)
 
-    # ── 결재대기 + 교육행정데이터통합관리 기관접수대기 건수 (check_counts.py 가 숫자만 읽는다) ──
-    def refresh_counts(self):
-        """읽기를 시작했거나 읽을 수 없는 환경이면 True, 다른 작업과 겹쳐 미뤘으면 False."""
-        if self.sanctn_busy or self.jeopsu_busy or self.busy:     # 로그인·화면 열기 중에는 포털 탭을 건드리지 않는다
+    def refresh_counts(self, manual=False):
+        """다른 작업과 겹친 경우에만 자동 조회를 1분 미룬다."""
+        if self.sanctn_busy or self.jeopsu_busy or self.busy:
+            if manual:
+                self.say("다른 작업이 끝난 뒤 다시 눌러 주세요")
             return False
         script = KIT / "check_counts.py"
-        if not (KIT / ".venv" / "Scripts" / "python.exe").exists() or not script.exists() or not K.configured():
+        if not K.configured():
+            if manual:
+                self.say("⚙ → 환경설정 (지역·인증서·암호)부터 해 주세요")
             return True
+        if not (KIT / ".venv" / "Scripts" / "python.exe").is_file() or not script.is_file():
+            if manual:
+                self.say("조회 파일이 없어요 · 위젯을 다시 설치해 주세요")
+            return True
+        if manual:
+            self.say("결재대기·기관접수 숫자를 읽고 있어요…", "#5c5c5c")
+        self.count_manual = manual
         self.sanctn_busy = self.jeopsu_busy = True
         self.sanctn_cv.itemconfigure(self.sanctn_num, fill="#a8a49b")
         self.jeopsu_cv.itemconfigure(self.jeopsu_num, fill="#a8a49b")
@@ -2456,7 +2497,24 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
         self.root.after(0, self.show_sanctn, s, why["SANCTN"], False)
         self.root.after(0, self.show_jeopsu, j, why["JEOPSU"], True)
 
+    def record_count(self, key, result, reason):
+        if result is not None:
+            self.count_times[key] = datetime.now().strftime("%m/%d %H:%M")
+            self.count_errors.pop(key, None)
+        else:
+            # 포털이 반환한 원문에는 개인 정보가 있을 수 있다.
+            self.count_errors[key] = CHROME_OFF if reason == CHROME_OFF else "조회 실패 · 로그인 상태를 확인해 주세요"
+
     def show_jeopsu(self, res, reason, from_check):
+        if from_check or res is not None:
+            self.record_count("jeopsu", res, reason)
+        if from_check and getattr(self, "count_manual", False):
+            self.count_manual = False
+            failed = [name for k, name in (("sanctn", "결재대기"), ("jeopsu", "기관접수")) if k in self.count_errors]
+            if failed:
+                self.say("·".join(failed) + " 조회 실패 · 카드에 마우스를 올려 확인하세요")
+            else:
+                self.say("결재대기·기관접수 조회 완료", "#00754A")
         if from_check:
             self.jeopsu_busy = False
         if res is not None:
@@ -2515,45 +2573,54 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
         self.upd_busy = True
         self.upd_popup("⬇ 업데이트 중", "v%s 로 바꾸고 있어요 · 끝나면 위젯이 다시 켜져요" % m["version"], "#00754A")
 
-        state = {"done": False}
+        stage = "새 버전 받는 중"
+
+        def progress(message):
+            nonlocal stage
+            stage = message
+            self.say("⏳ " + message + "…", "#5c5c5c")
 
         def watchdog():
-            """3분이 지나도 끝나지 않으면 «업데이트 중» 표시만 푼다 (위젯은 다시 쓸 수 있게).
-            뒤에서 도는 업데이트가 끝날 때까지 upd_busy 는 그대로 둬서 업데이트가 겹쳐 시작되지 않게 한다."""
-            if state["done"]:
-                return
-            if self.busy == "업데이트 중":
-                self.busy = None
-            K.log_line("업무위젯 업데이트가 3분 안에 끝나지 않아 멈춤 표시를 풀었습니다")
-            self.upd_popup("⚠ 업데이트가 오래 걸려요", "지금 버전 그대로 써요 · 잠시 뒤 다시 확인해 보세요", "#c82014", 8000)
-        self.root.after(180_000, watchdog)
+            self.upd_popup("⏳ " + stage, "업데이트가 끝날 때까지 업무 실행은 잠시 기다려 주세요", "#b7791f", 8000)
+
+        timer = self.root.after(180_000, watchdog)
+
+        def finish(success):
+            self.root.after_cancel(timer)
+            self.busy = None
+            self.upd_busy = False
+            if success:
+                self.close_upd_popup()
+                self.say("업데이트 완료 · 다시 시작합니다", "#00754A")
+                self.relaunch()
+            else:
+                self.say("업데이트를 완료하지 못했어요")
+                self.upd_popup("⚠ 업데이트 실패", "문제 해결용 기록을 확인해 주세요", "#c82014", 6000)
 
         def work():
             try:
-                UPD.apply(KIT, m, lambda s: self.root.after(0, self.say, "⏳ " + s + "…", "#5c5c5c"))
-                state["done"] = True
-                self.root.after(0, self.relaunch_when_idle)
+                UPD.apply(KIT, m, lambda s: self.root.after(0, progress, s))
             except Exception as e:
                 msg = (str(e).splitlines() or [type(e).__name__])[0][:80]
                 K.log_line("업무위젯 업데이트 실패: " + msg)
-                self.root.after(0, self.upd_popup, "⚠ 업데이트 실패", "지금 버전 그대로 써요 · 다음에 다시 해 볼게요", "#c82014", 6000)
-            finally:
-                state["done"] = True
-                if self.busy == "업데이트 중":            # 워치독 뒤 선생님이 시작한 작업 표시는 지우지 않는다
-                    self.busy = None
-                self.upd_busy = False
+                self.root.after(0, finish, False)
+            else:
+                self.root.after(0, finish, True)
         threading.Thread(target=work, daemon=True).start()
 
-    def relaunch_when_idle(self):
-        """워치독이 풀린 뒤 선생님이 다른 작업을 시작했으면 끝날 때까지 기다렸다가 다시 켠다."""
-        if (self.busy and self.busy != "업데이트 중") or self.dje_busy or self.sanctn_busy or self.jeopsu_busy:
-            self.root.after(5000, self.relaunch_when_idle)
+    def retry_relaunch(self):
+        # 저장 재시도는 메모 줄에서 처리한다. 편집 중이거나 다른 작업 중이면 기다린다.
+        if self.memo_strip.dirty or self.busy or self.dje_busy or self.jeopsu_busy or self.sanctn_busy or self.upd_busy:
+            self.root.after(5000, self.retry_relaunch)
             return
         self.relaunch()
 
     def relaunch(self):
-        """새 파일로 위젯을 다시 켠다 — 이 위젯이 끝난 뒤(한 개만 뜨기 표시가 풀린 뒤) 3초쯤 있다가 뜬다.
-        창 없는 pythonw 가 기다렸다 켜므로 검은 명령 창이 뜨지 않는다."""
+        """저장한 뒤에만 새 프로세스를 예약한다."""
+        if not self.prepare_exit():
+            if self.memo_strip is not None and self.memo_strip.dirty:
+                self.root.after(11000, self.retry_relaunch)
+            return
         pyw = str(K.PY.with_name("pythonw.exe"))
         code = ("import time,subprocess,sys;time.sleep(3);"
                 "subprocess.Popen([sys.argv[1],sys.argv[2]],cwd=sys.argv[3],creationflags=0x08000000|0x00000200)")
@@ -2563,7 +2630,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
             subprocess.Popen(args, cwd=str(HERE0), creationflags=base | 0x01000000, close_fds=True)
         except OSError:
             subprocess.Popen(args, cwd=str(HERE0), creationflags=base, close_fds=True)
-        self.quit()
+        self.finish_exit()
 
     def upd_popup(self, title, sub="", color="#00754A", close_ms=None):
         """위젯 위에 작은 업데이트 알림 창을 띄운다 (같은 창을 계속 바꿔 쓴다 · 누르면 닫힘)."""
@@ -2953,8 +3020,8 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
                     self.auto_var.set(not self.auto_var.get())
                     self.toggle_autostart()
                 elif ev == "quit":
-                    self.quit()
-                    return
+                    if self.quit():
+                        return
         except queue.Empty:
             pass
         except Exception as e:
@@ -3062,7 +3129,22 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
             self.say("자동 실행을 바꾸지 못했어요", "#c82014")
         self.auto_cache = self.auto_var.get()
 
+    def prepare_exit(self):
+        if self.busy == "업데이트 중":
+            self.upd_popup("업데이트 중", "끝난 뒤 종료해 주세요", "#b7791f", 5000)
+            return False
+        if self.memo_strip is not None and not self.memo_strip.flush():
+            self.say("메모 저장 대기 중 · 잠시 후 다시 시도합니다")
+            return False
+        return True
+
     def quit(self):
+        if not self.prepare_exit():
+            return False
+        self.finish_exit()
+        return True
+
+    def finish_exit(self):
         if self.folded and self.bubble is not None:     # 접힌 채 끝내면 숨은 본 창의 옛 자리가 아니라 단추 자리를 적는다
             try:
                 hx, hy = self.bubble_home()
@@ -3117,6 +3199,8 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin):
         self.tray.add()                                      # 위젯이 떠 있는 동안에도 트레이 아이콘을 항상 보인다
         self.drain_tray()
         self.root.after(200, self.keep_visible)
+        if hasattr(self, "backup_loop"):
+            self.root.after(30000, self.backup_loop)
         self.tick()
         self.poll()
         if self.dje_auto and is_daejeon() and K.configured():

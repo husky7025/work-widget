@@ -147,6 +147,29 @@ class Apply(Base):
 
 
 class Recover(Base):
+    def test_changed_requirements_after_interrupted_copy(self):
+        from unittest.mock import patch
+        self.crash_midway()
+        new = "playwright\nnewpkg\n"
+        (self.kit / "requirements.txt").write_bytes(new.encode())
+        m = self.serve("0.17.9", app_files("0.17.9", {"requirements.txt": new}))
+        with patch.object(self.U.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            self.U.apply(self.kit, m)
+            run.assert_called_once()
+            self.assertIn("pip", run.call_args.args[0])
+
+    def test_locked_backup_keeps_previous_recovery(self):
+        from unittest.mock import patch
+        self.crash_midway()
+        before = self.mark.read_bytes()
+        m = self.serve("0.17.9")
+        with patch.object(self.U, "_restore", side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                self.U.apply(self.kit, m)
+        self.assertEqual(self.mark.read_bytes(), before)
+        self.assertIn("0.17.8", self.U.recover(self.kit))
+
     def crash_midway(self):
         """업데이트가 백업·표시까지 하고 파일 일부만 바꾼 뒤 꺼진 상태를 만든다"""
         backup = self.tmp / "neis-automation-kit-update-backup"
