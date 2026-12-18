@@ -3,9 +3,10 @@
 
 업무포털 메인의 «데이터취합» 링크와 같은 주소(taskPotl?edmgrUrl=...)로 들어간다. agrtChcGbn=1 이 «기관접수대기» 탭이다
 (2=내담당, 2026-11-17 대전 실측). 로그인은 open_portal.py 와 같이 키트의 edufine_common.login 이 한다.
-마지막에 «JEOPSU N» 한 줄을 찍어 위젯이 건수 칸을 바로 고칠 수 있게 한다.
+마지막에 «JEOPSU {"wait": N, "mine": M}» 한 줄을 찍어 위젯이 건수 칸을 바로 고칠 수 있게 한다.
 """
 import importlib.util
+import json
 import re
 import sys
 from pathlib import Path
@@ -15,7 +16,8 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE / "widget"))
 
 SCREEN = "in/dam/apm/wm/in_dam_apmwm01_m01&agrtChcGbn=1"
-COUNT_JS = r"""() => { const m = (document.body && document.body.innerText || '').match(/기관접수대기\s*\(?\s*(\d+)/); return m ? m[1] : null }"""
+SCREEN_MINE = "in/dam/apm/wm/in_dam_apmwm01_m01&agrtChcGbn=2"      # --mine : 내담당(내 접수) 탭
+COUNT_JS = r"""() => { const t = (document.body && document.body.innerText || ''); const w = t.match(/기관접수대기\s*\(?\s*(\d+)/); const m = t.match(/내담당\s*\(?\s*(\d+)/); return w ? w[1] + "," + (m ? m[1] : "0") : null }"""
 
 
 def stable_count(page, tries=40):
@@ -52,7 +54,7 @@ def edmgr_base(portal_url):
     return "https://%s.edmgr.kr" % m.group(1)
 
 
-def main():
+def main(mine_tab=False):
     try:
         sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
     except Exception:
@@ -81,24 +83,28 @@ def main():
                 print("❌  업무포털 로그인이 끝나지 않았습니다. 크롬 창을 확인하세요.", flush=True)
                 return 1
         base = edmgr_base(portal.url)
-        print("📂  교육행정데이터통합관리 기관접수대기 화면을 여는 중…", flush=True)
+        print("📂  교육행정데이터통합관리 %s 화면을 여는 중…" % ("내담당" if mine_tab else "기관접수대기"), flush=True)
         page = next((pg for pg in ctx.pages if "edmgr.kr" in pg.url), None) or ctx.new_page()
         page.set_default_timeout(30_000)
         page.on("dialog", E.on_dialog)
-        page.goto("%s/taskPotl?edmgrUrl=%s" % (base, SCREEN), wait_until="domcontentloaded")
+        page.goto("%s/taskPotl?edmgrUrl=%s" % (base, SCREEN_MINE if mine_tab else SCREEN), wait_until="domcontentloaded")
         n = stable_count(page)
         W.to_front_sync(page)
         if n is None:
             print("❌  기관접수대기 화면이 뜨지 않았습니다 (로그인이 풀렸거나 화면이 바뀌었을 수 있습니다). 크롬 창을 확인하세요.", flush=True)
             return 1
-        print("✅  기관접수대기 화면을 열었습니다 (%s건)" % n, flush=True)
-        print("JEOPSU %s" % n, flush=True)
+        wait, mine = n.split(",")
+        if mine_tab:
+            print("✅  내담당 화면을 열었습니다 (%s건)" % mine, flush=True)
+        else:
+            print("✅  기관접수대기 화면을 열었습니다 (%s건)" % wait, flush=True)
+        print("JEOPSU " + json.dumps({"wait": int(wait), "mine": int(mine)}), flush=True)
         return 0
 
 
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        sys.exit(main("--mine" in sys.argv[1:]))
     except SystemExit:
         raise
     except BaseException as e:

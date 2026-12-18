@@ -947,7 +947,8 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         self.jeopsu_cv = jc
         self.slot_tiles["jeopsu"] = jc
         self.jeopsu_num = jc.create_text(TILE // 2, px(17), text="--", fill="#a8a49b", font=F(17, True))
-        jc.create_text(TILE // 2, px(44), text="교데통\n기관접수", fill=WHITE, font=F(8, True), justify="center")
+        self.jeopsu_lab = jc.create_text(TILE // 2, px(44), text="교데통\n기관접수", fill=WHITE, font=F(8, True), justify="center")
+        self.jeopsu_wait, self.jeopsu_mine, self.jeopsu_due = None, 0, None      # 기관접수대기 건수 · 내 접수(내담당) 건수 · 내담당 중 가장 이른 종료일시
         jc.bind("<Button-1>", lambda e: self.click("jeopsu"))
         jc.bind("<Button-3>", lambda e: (self.refresh_counts_now(), "break")[1])   # 오른쪽 클릭 = 결재대기·기관접수 숫자 새로고침
         jc.bind("<Enter>", lambda e: jc.itemconfigure("edge", outline="#2b5148", fill="#eef6f2"))
@@ -1815,7 +1816,10 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
             status = "조회 중"
         else:
             status = self.count_errors.get(key, "오른쪽 클릭으로 새로고침")
-        return "마지막 성공 " + last + "\n" + status
+        extra = ""
+        if key == "jeopsu" and self.jeopsu_wait is not None:
+            extra = "기관접수대기 %d건 · 내 접수 %d건%s\n" % (self.jeopsu_wait, self.jeopsu_mine, (" · 제출 " + self.jeopsu_due) if self.jeopsu_mine and self.jeopsu_due else "")
+        return extra + "마지막 성공 " + last + "\n" + status
 
     def show_tip(self, anchor=None, text=CREDIT):
         anchor = anchor or self.title_lb
@@ -1952,6 +1956,8 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
             if self.busy:
                 self.say("지금 다른 작업이 진행 중입니다 (%s)" % self.busy, "#c82014")
                 return
+        if kind == "jeopsu" and self.jeopsu_mine > 0:       # 내 접수가 있으면 카드가 «내접수» — 내담당 탭을 연다
+            kind = ("open_jeopsu.py", ("--mine",), "내담당 화면을 열었습니다", "✅ 내담당 화면을 열었습니다 (접수·제출은 안 함)")
         if isinstance(kind, tuple):               # 펼침 칸: (스크립트, 인자, 끝 표시, 끝 안내)
             script, args, done, done_msg = kind
         else:
@@ -1998,8 +2004,11 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
                     if line.startswith("DIAG "):                # 화면 판별 근거 — 화면에는 안 띄우고 문제 해결용 기록에만
                         K.log_line("업무위젯 DJE화면 " + line[5:])
                         continue
-                    if line.startswith("JEOPSU ") and line[7:].strip().isdigit():     # 기관접수대기 화면을 열며 읽은 건수
-                        self.root.after(0, self.show_jeopsu, int(line[7:].strip()), "", False)
+                    if line.startswith("JEOPSU "):                                    # 화면을 열며 읽은 건수
+                        try:
+                            self.root.after(0, self.show_jeopsu, json.loads(line[7:]), "", False)
+                        except ValueError:
+                            pass
                     if done in line:
                         ok = True
                         m = re.search(r"\(([^()]*)\)\s*$", line)       # 채우기 스크립트 끝 줄의 «(신청시간 0일 2시간 0분)»
@@ -2491,8 +2500,8 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         except (KeyError, TypeError, ValueError):
             s = None
         try:
-            j = int(j["wait"]) if j else None
-        except (KeyError, TypeError, ValueError):
+            j = {"wait": int(j["wait"]), "mine": int(j.get("mine") or 0), "due": j.get("due")} if j else None
+        except (KeyError, TypeError, ValueError, AttributeError):
             j = None
         self.root.after(0, self.show_sanctn, s, why["SANCTN"], False)
         self.root.after(0, self.show_jeopsu, j, why["JEOPSU"], True)
@@ -2504,6 +2513,31 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         else:
             # 포털이 반환한 원문에는 개인 정보가 있을 수 있다.
             self.count_errors[key] = CHROME_OFF if reason == CHROME_OFF else "조회 실패 · 로그인 상태를 확인해 주세요"
+
+    @staticmethod
+    def due_color(due, today=None):
+        """제출시기(종료일)가 다가올수록 검정 → 빨강. 6일 이상 남으면 검정, 5일 전부터 하루씩 줄 때마다 빨강 쪽으로, 당일·지난 뒤엔 완전한 빨강."""
+        try:
+            d = datetime.strptime(due[:10], "%Y-%m-%d").date()
+        except (TypeError, ValueError):
+            return "#1a1a1a"
+        left = (d - (today or datetime.now().date())).days
+        if left > 5:
+            return "#1a1a1a"
+        t = (6 - max(0, left)) / 6.0               # 5일 전 1/6 → 하루마다 조금씩 → 당일 1(완전한 빨강)
+        a, b = (0x1a, 0x1a, 0x1a), (0xe0, 0x14, 0x14)
+        return "#%02x%02x%02x" % tuple(round(x + (y - x) * t) for x, y in zip(a, b))
+
+    def paint_jeopsu(self):
+        """내 접수(내담당)가 있으면 «내접수» 카드(내 건수 · 제출시기에 따라 검정→빨강), 없으면 «기관접수» 카드(기관접수대기 건수)."""
+        if self.jeopsu_wait is None:
+            return
+        if self.jeopsu_mine > 0:
+            self.jeopsu_cv.itemconfigure(self.jeopsu_lab, text="교데통\n내접수")
+            self.jeopsu_cv.itemconfigure(self.jeopsu_num, text=str(self.jeopsu_mine), fill=self.due_color(self.jeopsu_due))
+        else:
+            self.jeopsu_cv.itemconfigure(self.jeopsu_lab, text="교데통\n기관접수")
+            self.jeopsu_cv.itemconfigure(self.jeopsu_num, text=str(self.jeopsu_wait), fill="#2b5148" if self.jeopsu_wait else GREEN)
 
     def show_jeopsu(self, res, reason, from_check):
         if from_check or res is not None:
@@ -2517,10 +2551,18 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
                 self.say("결재대기·기관접수 조회 완료", "#00754A")
         if from_check:
             self.jeopsu_busy = False
+        if isinstance(res, int):                         # 숫자만 온 경우(예전 형식) = 기관접수대기 건수
+            res = {"wait": res, "mine": 0, "due": None}
         if res is not None:
-            self.jeopsu_cv.itemconfigure(self.jeopsu_num, text=str(res), fill="#2b5148" if res else GREEN)
+            old = (self.jeopsu_mine, self.jeopsu_due)
+            self.jeopsu_wait, self.jeopsu_mine = res["wait"], res["mine"]
+            if res.get("due") or not res["mine"] or res["mine"] != old[0]:      # 화면을 열며 읽은 값엔 종료일이 없다 → 건수가 그대로면 아는 종료일을 유지
+                self.jeopsu_due = res.get("due") if res["mine"] else None
+            self.paint_jeopsu()
             self.jeopsu_why = None
         elif from_check:
+            self.jeopsu_wait, self.jeopsu_mine, self.jeopsu_due = None, 0, None
+            self.jeopsu_cv.itemconfigure(self.jeopsu_lab, text="교데통\n기관접수")
             self.jeopsu_cv.itemconfigure(self.jeopsu_num, text="--", fill="#a8a49b")
             if reason != getattr(self, "jeopsu_why", None):      # 같은 까닭은 한 번만 남긴다 (30분마다 쌓여 기록 300줄을 덮지 않게)
                 K.log_line("업무위젯 기관접수대기 못 읽음: " + reason)
