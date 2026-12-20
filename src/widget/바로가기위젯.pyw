@@ -879,13 +879,21 @@ def lazy_part(name, cls, methods):
             return getattr(loaded, method)(self, *args, **kwargs)
         return invoke
 
-    return type(cls, (), {m: wrapper(m) for m in methods.split()})
+    def preload():
+        nonlocal loaded
+        if loaded is None:
+            loaded = load_part(name, cls)
+
+    body = {m: wrapper(m) for m in methods.split()}
+    body["_preload"] = staticmethod(preload)
+    return type(cls, (), body)
 
 
 SettingsMixin = lazy_part("settings_ui.py", "SettingsMixin",
                           "show_options settings_note open_settings toggle_arrange on_tile_reset "
                           "close_settings quit_from_menu_settings apply_restart build_setup_tab")
 PickerMixin = lazy_part("picker_ui.py", "PickerMixin", "open_picker")
+LAZY_PRELOAD = (SettingsMixin._preload, PickerMixin._preload)   # 파일을 읽으면 같은 이름이 덮어써지므로 미리 잡아 둔다
 TileOrderMixin = load_part("tile_order.py", "TileOrderMixin")
 
 
@@ -2714,6 +2722,8 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
             return
         self.busy = "업데이트 중"
         self.upd_busy = True
+        for preload in LAZY_PRELOAD:              # 교체 도중·직후에 새 파일을 섞어 읽지 않게 미리 읽어 둔다
+            preload()
         self.upd_popup("⬇ 업데이트 중", "v%s 로 바꾸고 있어요 · 끝나면 위젯이 다시 켜져요" % m["version"], "#00754A")
 
         stage = "새 버전 받는 중"
@@ -3316,7 +3326,19 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
             if not self.clock_vars[key].get():
                 continue
             if key in self.cards:
-                self.cards[key].flip(vals[key])
+                try:
+                    self.cards[key].flip(vals[key])
+                except Exception as e:             # Pillow 도 없고 조각 파일도 깨졌으면 그냥 숫자로
+                    card = self.cards.pop(key)
+                    K.log_line("업무위젯 시계 카드 %s 글자로 전환 %r" % (key, e))
+                    try:
+                        cv.itemconfigure(card.item, state="hidden")
+                    except Exception:
+                        pass
+                    wide = key == "md"
+                    item = cv.create_text(TILE // 2, px(26), text=vals[key], fill=GREEN if key == "ss" else WHITE,
+                                          font=F(13 if wide else 18, True))
+                    self.clock[key] = (cv, item)
             else:
                 cv.itemconfigure(item, text=vals[key])
         if self.cal_on():                        # 자정이 지나면 오늘 표시를 옮긴다
