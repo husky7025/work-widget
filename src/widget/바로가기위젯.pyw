@@ -24,6 +24,8 @@ import re
 import subprocess
 import sys
 import threading
+import zipfile
+import zlib
 import time
 import tkinter as tk
 import tkinter.font as tkfont
@@ -662,21 +664,41 @@ class Tray:
 
 
 # ── 플립 시계 카드 (Pillow 가 있을 때만 — 없으면 그냥 숫자가 바뀐다) ──
-try:
-    if LITE:                             # 가벼운 모드: Pillow 를 읽지도 않는다 (그냥 숫자가 바뀐다)
-        raise ImportError("lite")
+def clock_archive():
+    # 배율이 정확히 일치할 때만 사용. 파일을 열어 두면 Windows에서 업데이트 교체가 막힌다.
+    if LITE or not _ok or os.environ.get("WW_RENDER_CLOCK") or abs(SC * 100 - round(SC * 100)) > 1e-6:
+        return None
+    try:
+        import io
+        path = HERE0 / ("clock-%d.dat" % round(SC * 100))
+        return zipfile.ZipFile(io.BytesIO(path.read_bytes()))
+    except Exception:
+        return None
+
+
+_CLOCK = clock_archive()
+
+
+def load_pillow():
+    global Image, ImageDraw, ImageFont, ImageTk, _FLIP_FONT, _FLIP_FONTS
     from PIL import Image, ImageDraw, ImageFont, ImageTk
     _FLIP_FONT = str(_PL["b"]) if _ok else r"C:\Windows\Fonts\malgunbd.ttf"
     ImageFont.truetype(_FLIP_FONT, 10)
     _FLIP_FONTS = {}
 
-    def _flip_font(size):
-        """카드 글꼴 — 크기마다 한 번만 읽는다 (글꼴 파일이 약 680KB)."""
-        f = _FLIP_FONTS.get(size)
-        if f is None:
-            f = _FLIP_FONTS[size] = ImageFont.truetype(_FLIP_FONT, size)
-        return f
-    HAVE_FLIP = True
+
+def _flip_font(size):
+    """카드 글꼴 — 크기마다 한 번만 읽는다 (글꼴 파일이 약 680KB)."""
+    f = _FLIP_FONTS.get(size)
+    if f is None:
+        f = _FLIP_FONTS[size] = ImageFont.truetype(_FLIP_FONT, size)
+    return f
+
+
+try:
+    if not LITE and _CLOCK is None:
+        load_pillow()
+    HAVE_FLIP = not LITE
 except Exception:
     HAVE_FLIP = False
 
@@ -735,9 +757,24 @@ class FlipCard:
             return
         if self.cur is None or self.busy:
             return self.set(text)
-        old, new = self._full(self.cur), self._full(text)
+        frames = self._frames(text)
         self.cur = text
         self.busy = True
+
+        def run(i=0):
+            try:
+                self._show(frames[i])
+            except Exception:
+                self.busy = False
+                return
+            if i + 1 < len(frames):
+                self.c.after(self.DELAY, run, i + 1)
+            else:
+                self.busy = False
+        run()
+
+    def _frames(self, text):
+        old, new = self._full(self.cur), self._full(text)
         half = self.H // 2
         frames = []
         for step, s in enumerate((0.66, 0.33, 0.0, 0.33, 0.66, 1.0)):
@@ -755,17 +792,66 @@ class FlipCard:
                 im.paste(part, (0, half))
             frames.append(im)
 
-        def run(i=0):
-            try:
-                self._show(frames[i])
-            except Exception:
-                self.busy = False
-                return
-            if i + 1 < len(frames):
-                self.c.after(self.DELAY, run, i + 1)
-            else:
-                self.busy = False
-        run()
+        return frames
+
+
+class PackedCard(FlipCard):
+    """기존 그림과 접힌 조각을 읽어 같은 6장으로 조립한다. 직전 숫자만 보관."""
+    def _pieces(self, text):
+        if text in self.cache:
+            return self.cache[text]
+        data = _CLOCK.read(self.kind + text)
+        half = self.H // 2
+        stride = self.W * 3
+        a, b = (max(1, round(half * ratio)) * stride for ratio in (0.66, 0.33))
+        end = self.H * stride
+        if len(data) != end + 2 * (a + b):
+            raise ValueError("잘못된 시계 조각")
+        pieces = (data[:end], data[end:end+a], data[end+a:end+a+b],
+                  data[end+a+b:end+2*a+b], data[-b:])
+        self.cache = {text: pieces}
+        return pieces
+
+    def _full(self, text):
+        return self._pieces(text)[0]
+
+    def _frames(self, text):
+        old, top1, top2, _, _ = self._pieces(self.cur)
+        new, _, _, bottom1, bottom2 = self._pieces(text)
+        mid = self.W * 3 * (self.H // 2)
+        top, bottom = new[:mid], old[mid:]
+        return [top[:-len(top1)] + top1 + bottom, top[:-len(top2)] + top2 + bottom,
+                top + bottom, top + bottom2 + bottom[len(bottom2):],
+                top + bottom1 + bottom[len(bottom1):], new]
+
+    def _show(self, im):
+        if self.photo is None:
+            self.photo = tk.PhotoImage(width=self.W, height=self.H)
+            self.c.itemconfigure(self.item, image=self.photo)
+        self.photo.configure(data=b"P6 %d %d 255\n" % (self.W, self.H) + im, format="PPM")
+
+    def flip(self, text):
+        try:
+            super().flip(text)
+        except (KeyError, ValueError, OSError, RuntimeError, zipfile.BadZipFile, zlib.error):
+            # 자료가 불완전하면 원래 렌더러로 전환
+            load_pillow()
+            self.cache.clear()
+            self.photo = None
+            self.__class__ = FlipCard
+            self.set(text)
+
+
+def make_clock_card(c, key):
+    wide = key == "md"
+    renderer = PackedCard if _CLOCK else FlipCard
+    card = renderer(c, TILE // 2, px(24), "#eef6f2" if key == "ss" else TILE_BG,
+                    GREEN if key == "ss" else WHITE,
+                    top="#e3f0ea" if key == "ss" else None, bottom="#d4e9e2" if key == "ss" else None,
+                    line="#a9cdbf" if key == "ss" else None,
+                    w=px(54) if wide else None, font_px=15 if wide else 21)
+    card.kind = "d" if wide else "s" if key == "ss" else "n"
+    return card
 
 
 def load_part(name, cls):
@@ -781,8 +867,25 @@ def load_part(name, cls):
         return type(cls, (), {})
 
 
-SettingsMixin = load_part("settings_ui.py", "SettingsMixin")
-PickerMixin = load_part("picker_ui.py", "PickerMixin")
+def lazy_part(name, cls, methods):
+    """Tk에 등록한 콜백은 유지하고, 처음 호출할 때만 창 코드를 읽는다."""
+    loaded = None
+
+    def wrapper(method):
+        def invoke(self, *args, **kwargs):
+            nonlocal loaded
+            if loaded is None:
+                loaded = load_part(name, cls)
+            return getattr(loaded, method)(self, *args, **kwargs)
+        return invoke
+
+    return type(cls, (), {m: wrapper(m) for m in methods.split()})
+
+
+SettingsMixin = lazy_part("settings_ui.py", "SettingsMixin",
+                          "show_options settings_note open_settings toggle_arrange on_tile_reset "
+                          "close_settings quit_from_menu_settings apply_restart build_setup_tab")
+PickerMixin = lazy_part("picker_ui.py", "PickerMixin", "open_picker")
 TileOrderMixin = load_part("tile_order.py", "TileOrderMixin")
 
 
@@ -870,11 +973,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
             wide = key == "md"                   # «11/21» 다섯 글자 — 카드를 넓히고 글자를 줄인다
             if HAVE_FLIP:
                 num = None
-                self.cards[key] = FlipCard(c, TILE // 2, px(24), "#eef6f2" if key == "ss" else TILE_BG,
-                                           GREEN if key == "ss" else WHITE,
-                                           top="#e3f0ea" if key == "ss" else None, bottom="#d4e9e2" if key == "ss" else None,
-                                           line="#a9cdbf" if key == "ss" else None,
-                                           w=px(54) if wide else None, font_px=15 if wide else 21)
+                self.cards[key] = make_clock_card(c, key)
             else:
                 num = c.create_text(TILE // 2, px(26), text="--", fill=GREEN if key == "ss" else WHITE,
                                     font=F(13 if wide else 18, True))
@@ -1161,6 +1260,8 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
                 cv.grid()
             else:
                 cv.grid_remove()
+        if save and on:
+            self.tick_now()
         if on:
             self.clock_row.grid()
         else:
@@ -3212,6 +3313,8 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         vals = {"md": "%d/%d" % (d.month, d.day), "mo": "%02d" % d.month, "dd": "%02d" % d.day, "wk": "월화수목금토일"[d.weekday()],
                 "hh": "%02d" % d.hour, "mi": "%02d" % d.minute, "ss": "%02d" % d.second}
         for key, (cv, item) in self.clock.items():
+            if not self.clock_vars[key].get():
+                continue
             if key in self.cards:
                 self.cards[key].flip(vals[key])
             else:

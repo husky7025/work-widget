@@ -169,17 +169,18 @@ def just_updated(kit):
 
 
 # ── 내려받기 ──
-def _ssl_ready():
+def _ssl_context():
+    import ssl
     try:                                   # 학교망 HTTPS 검사 — 윈도우 인증서 저장소를 쓴다 (키트와 같은 방법)
         import truststore
-        truststore.inject_into_ssl()
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     except Exception:
-        pass
+        return None  # urllib의 기본 인증서 검증 사용
 
 
 def _get(url, limit=50 * 1024 * 1024):
     req = urllib.request.Request(url, headers={"User-Agent": "work-widget-updater"})
-    with urllib.request.urlopen(req, timeout=60) as r:
+    with urllib.request.urlopen(req, timeout=60, context=_ssl_context()) as r:
         data = r.read(limit + 1)
     if len(data) > limit:
         raise RuntimeError("받은 파일이 너무 큽니다")
@@ -190,7 +191,6 @@ def check(kit):
     """새 버전이 있으면 서명이 확인된 manifest(dict), 없으면 None. 서명이 틀리면 예외."""
     if not PUBLIC_KEY_HEX or "WORK_WIDGET" in PUBLIC_KEY_HEX:
         return None                        # 공개 열쇠 없이 만든 묶음 — 업데이트를 쓰지 않는다
-    _ssl_ready()
     raw = _get(BASE_URL + "manifest.json", 1024 * 1024)
     sig = _get(BASE_URL + "manifest.sig", 1024)
     if not verify(bytes.fromhex(PUBLIC_KEY_HEX), raw, bytes.fromhex(sig.decode("ascii").strip())):
@@ -305,7 +305,6 @@ def recover(kit):
 def apply(kit, m, log=lambda s: None):
     """manifest m 의 app.zip 을 받아 확인하고 kit 에 덮어쓴다. 실패하면 되돌리고 예외."""
     kit = Path(kit)
-    _ssl_ready()
     log("새 버전 받는 중")
     data = _get(BASE_URL + m["file"])
     if hashlib.sha256(data).hexdigest() != m["sha256"]:

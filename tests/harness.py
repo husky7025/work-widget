@@ -1,4 +1,4 @@
-import importlib.machinery, importlib.util, json, os, shutil, sys, tempfile, zipfile
+import gc, importlib.machinery, importlib.util, json, os, shutil, sys, tempfile, zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -31,10 +31,16 @@ def load():
 
 
 def make(state=None):
+    # 이전 창의 Tk 객체가 다음 트레이 스레드에서 수거되지 않도록 한다.
+    gc.collect()
     W = load()
     W.K.BASE.mkdir(parents=True, exist_ok=True)
     W.K.STATE.write_text(json.dumps(state or {}, ensure_ascii=False), encoding="utf-8")
-    w = W.Widget()
+    # 실제 앱은 한 프로세스에 트레이 창을 하나만 만든다. 테스트에서만
+    # 같은 이름의 Win32 창과 무한 대기 스레드가 반복 등록되는 것을 막는다.
+    from unittest.mock import patch
+    with patch.object(W.Tray, "_loop", lambda self, ready: ready.set()):
+        w = W.Widget()
     w.root.update_idletasks()
     return W, w
 

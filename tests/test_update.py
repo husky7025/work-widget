@@ -11,7 +11,6 @@ def load_upd():
     U = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(U)
     U.PUBLIC_KEY_HEX = U.public_key(SEED).hex()
-    U._ssl_ready = lambda: None
     return U
 
 
