@@ -15,7 +15,7 @@ class BackupMixin:
             raise ValueError("상태 파일을 읽을 수 없습니다.")
         # 원본에 아직 기록되지 않은 기본 설정도 다른 PC에서 동일하게 복원한다.
         defaults = dict(memos=[], events=[], memo="", memo_on=False, cal_on=False, cal_fold=0,
-                        pinned=True, opacity=1.0, ui_scale=100, fold_after=0, lite=False,
+                        theme="classic", pinned=True, opacity=1.0, ui_scale=100, fold_after=0, lite=False,
                         mine_tile=True, notify_sanctn=True, glow_sanctn=True, tiles_hidden=[],
                         clock_cards=list(CLOCK_KEYS), tile_pos=self.tile_order_snapshot())
         return {**defaults, **state}

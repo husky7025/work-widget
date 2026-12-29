@@ -16,7 +16,7 @@ class SettingsMixin:
         try:
             lb = getattr(self, "settings_msg", None)
             if lb is not None and lb.winfo_exists():
-                lb.configure(text=text, fg=color)
+                lb.configure(text=text, fg=panel_ink(color))
         except tk.TclError:
             pass
         self.say(text.split("\n")[0], color)
@@ -57,23 +57,23 @@ class SettingsMixin:
             return box
 
         def hint(parent, text):
-            tk.Label(parent, text=text, bg=PANEL, fg="#7a756a", font=F(8), justify="left", anchor="w", wraplength=px(520)).pack(fill="x")
+            tk.Label(parent, text=text, bg=PANEL, fg=panel_ink("#7a756a"), font=F(8), justify="left", anchor="w", wraplength=px(520)).pack(fill="x")
 
         def check(parent, text, var, cmd=None, state="normal", note=None):
-            tk.Checkbutton(parent, text=text, variable=var, command=cmd, state=state, bg=PANEL, activebackground=PANEL,
+            tk.Checkbutton(parent, text=text, variable=var, command=cmd, state=state, bg=PANEL, activebackground=PANEL, activeforeground=WHITE,
                            fg=WHITE, font=F(9), anchor="w", selectcolor=TILE_BG).pack(fill="x", anchor="w")
             if note:
                 hint(parent, "      " + note)
 
         def radio(parent, text, var, value, cmd, side="left", state="normal"):
-            b = tk.Radiobutton(parent, text=text, variable=var, value=value, command=cmd, state=state, bg=PANEL, activebackground=PANEL,
+            b = tk.Radiobutton(parent, text=text, variable=var, value=value, command=cmd, state=state, bg=PANEL, activebackground=PANEL, activeforeground=WHITE,
                                fg=WHITE, font=F(9), selectcolor=TILE_BG, anchor="w")
             b.pack(side=side, padx=(0, px(8)), anchor="w")
             return b
 
         def button(parent, text, cmd, side="left", primary=False):
             b = tk.Button(parent, text=text, font=F(9, primary), command=cmd, relief="groove", padx=px(10),
-                          bg=GREEN if primary else TILE_BG, fg="#ffffff" if primary else WHITE)
+                          bg=GREEN if primary else TILE_BG, fg=ACTION_INK if primary else WHITE)
             b.pack(side=side, padx=(0, px(6)))
             return b
 
@@ -85,13 +85,59 @@ class SettingsMixin:
             return f
 
         # ── 화면 ──
+        def choose_theme():
+            dialog = tk.Toplevel(top)
+            dialog.withdraw()
+            dialog.transient(top)
+            dialog.title("디자인 테마")
+            dialog.configure(bg=PANEL)
+            dialog.resizable(False, False)
+            choice = tk.StringVar(dialog, value=THEME)
+            options = tk.Frame(dialog, bg=PANEL)
+            options.pack(pady=px(12), padx=px(16))
+            preview = tk.Frame(dialog, bg=PANEL)
+            preview.pack()
+
+            def render():
+                for child in preview.winfo_children():
+                    child.destroy()
+                draw_theme_preview(preview, choice.get())
+
+            for key, style in themes.THEMES.items():
+                radio(options, style.name, choice, key, render)
+            render()
+            tk.Label(dialog, text="미리보기 예시입니다. 적용하면 위젯이 한 번 다시 켜집니다.",
+                     bg=PANEL, fg=STYLE.muted, font=F(9)).pack(pady=px(10))
+            actions = tk.Frame(dialog, bg=PANEL)
+            actions.pack(pady=(0, px(12)))
+
+            def apply():
+                key = choice.get()
+                dialog.destroy()
+                self.apply_restart(theme=key)
+
+            button(actions, "적용하고 위젯 다시 켜기", apply, primary=True)
+            button(actions, "취소", dialog.destroy)
+            dialog.bind("<Escape>", lambda e: dialog.destroy())
+            dialog.update_idletasks()
+            width, height = dialog.winfo_reqwidth(), dialog.winfo_reqheight()
+            x = top.winfo_rootx() + (top.winfo_width()-width)//2
+            y = top.winfo_rooty() + (top.winfo_height()-height)//2
+            dialog.geometry("+%d+%d" % (max(0,x), max(0,y)))
+            dialog.deiconify()
+            dialog.grab_set()
+            dialog.focus_set()
+
         def build_view(f):
+            c = row(f, "디자인 테마")
+            button(c, STYLE.name + "  ·  미리보기 및 변경", choose_theme)
+
             c = row(f, "시계 카드")
             cr = tk.Frame(c, bg=PANEL)
             cr.pack(fill="x")
             for key in CLOCK_KEYS:
                 tk.Checkbutton(cr, text=CLOCK_LABEL[key], variable=self.clock_vars[key], command=self.apply_clock, bg=PANEL,
-                               activebackground=PANEL, fg=WHITE, font=F(9), selectcolor=TILE_BG).pack(side="left", padx=(0, px(6)))
+                               activebackground=PANEL, activeforeground=WHITE, fg=WHITE, font=F(9), selectcolor=TILE_BG).pack(side="left", padx=(0, px(6)))
             br = tk.Frame(c, bg=PANEL)
             br.pack(fill="x", pady=(px(4), 0))
             button(br, "모두 켜기", lambda: self.set_all_clock(True))
@@ -105,7 +151,7 @@ class SettingsMixin:
                 tr.pack(fill="x")
                 for k in kinds[i:i + 4]:
                     tk.Checkbutton(tr, text=self.tile_label.get(k, k), variable=self.tile_vars[k], command=self.apply_tiles, bg=PANEL,
-                                   activebackground=PANEL, fg=WHITE, font=F(9), selectcolor=TILE_BG).pack(side="left", padx=(0, px(6)))
+                                   activebackground=PANEL, activeforeground=WHITE, fg=WHITE, font=F(9), selectcolor=TILE_BG).pack(side="left", padx=(0, px(6)))
             br = tk.Frame(c, bg=PANEL)
             br.pack(fill="x", pady=(px(4), 0))
             button(br, "모두 켜기", lambda: self.set_all_tiles(True))
@@ -169,7 +215,7 @@ class SettingsMixin:
             for kind, name, _ in BROWSERS:
                 ok = browser_installed(kind)
                 tk.Radiobutton(c, text=name + ("" if ok else "  (설치 안 됨)"), variable=self.browser_var, value=kind,
-                               command=self.on_browser, state="normal" if ok else "disabled", bg=PANEL, activebackground=PANEL,
+                               command=self.on_browser, state="normal" if ok else "disabled", bg=PANEL, activebackground=PANEL, activeforeground=WHITE,
                                fg=WHITE, font=F(9), selectcolor=TILE_BG, anchor="w").pack(fill="x", anchor="w")
 
         # ── 환경설정 (지역·인증서·암호) ──
@@ -245,10 +291,10 @@ class SettingsMixin:
         nb.bind("<<NotebookTabChanged>>", on_tab_changed)
         bot = tk.Frame(top, bg=PANEL)
         bot.pack(fill="x", padx=px(10), pady=px(8))
-        self.settings_msg = tk.Label(bot, text="바꾸는 즉시 적용돼요", bg=PANEL, fg="#5c5c5c", font=F(9), anchor="w", justify="left", wraplength=px(480))
+        self.settings_msg = tk.Label(bot, text="테마와 크기는 위젯을 다시 켜면 적용돼요", bg=PANEL, fg=STYLE.muted, font=F(9), anchor="w", justify="left", wraplength=px(480))
         self.settings_msg.pack(side="left", fill="x", expand=True)
         tk.Button(bot, text="닫기", font=F(9, True), command=lambda: self.close_settings(), relief="groove", padx=px(14),
-                  bg=GREEN, fg="#ffffff").pack(side="right")
+                  bg=GREEN, fg=ACTION_INK).pack(side="right")
         tk.Button(bot, text="위젯 완전 종료", font=F(9), command=self.quit_from_menu_settings, relief="groove", padx=px(10),
                   bg=TILE_BG, fg=WHITE).pack(side="right", padx=(0, px(8)))
         top.protocol("WM_DELETE_WINDOW", self.close_settings)
@@ -296,16 +342,23 @@ class SettingsMixin:
         self._pop_t = 0
         self.quit_from_menu()
 
-    def apply_restart(self):
+    def apply_restart(self, theme=None):
         """«다시 켜야 바뀌는 것» (업무전용 칸·가벼운 모드) — 한꺼번에 저장하고 위젯을 한 번만 다시 켠다."""
         m, l = self.mine_var.get(), self.lite_var.get()
-        if m == MINE_ON and l == LITE:
+        if (theme == THEME if theme is not None else m == MINE_ON and l == LITE):
             self.settings_note("바뀐 게 없어요", "#5c5c5c")
             return
         if self.busy or self.dje_busy or self.sanctn_busy or self.jeopsu_busy or self.upd_busy:
             self.settings_note("하던 작업이 끝난 뒤 바꿔 주세요", "#c82014")
             return
-        K.save_state(mine_tile=m, lite=l, lite_asked=True)
+        try:
+            if theme is None:
+                K.save_state(mine_tile=m, lite=l, lite_asked=True)
+            else:
+                K.save_state(theme=theme)
+        except OSError:
+            self.settings_note("설정을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.", "#c82014")
+            return
         self.settings_note("바뀐 설정을 적용하려고 위젯을 다시 켜요…", "#5c5c5c")
         self.save_pos()
         self.root.after(300, self.relaunch)
@@ -322,7 +375,7 @@ class SettingsMixin:
         names = gpki_names()
         saved = {"pw": False}
         tk.Label(f, text="🔒 인증서 암호는 이 PC의 «Windows 자격 증명 관리자»에만 저장돼요. 다른 서버로 보내지 않아요.",
-                 bg=PANEL, fg="#166534", font=F(9), anchor="w", justify="left", wraplength=px(560)).pack(fill="x", padx=px(14), pady=(px(10), 0))
+                 bg=PANEL, fg=panel_ink("#166534"), font=F(9), anchor="w", justify="left", wraplength=px(560)).pack(fill="x", padx=px(14), pady=(px(10), 0))
 
         def line(label, sub=""):
             r = tk.Frame(f, bg=PANEL)
@@ -333,7 +386,7 @@ class SettingsMixin:
             return box
 
         def sub_hint(box, text):
-            lb = tk.Label(box, text=text, bg=PANEL, fg="#7a756a", font=F(8), anchor="w", justify="left", wraplength=px(420))
+            lb = tk.Label(box, text=text, bg=PANEL, fg=panel_ink("#7a756a"), font=F(8), anchor="w", justify="left", wraplength=px(420))
             lb.pack(fill="x")
             return lb
 
@@ -407,4 +460,36 @@ class SettingsMixin:
 
         br = tk.Frame(f, bg=PANEL)
         br.pack(fill="x", padx=px(14), pady=(px(14), px(10)))
-        tk.Button(br, text="저장", font=F(9, True), command=save, relief="groove", padx=px(14), bg=GREEN, fg="#ffffff").pack(side="left")
+        tk.Button(br, text="저장", font=F(9, True), command=save, relief="groove", padx=px(14), bg=GREEN, fg=ACTION_INK).pack(side="left")
+
+def draw_theme_preview(parent, key):
+    """예시 데이터만 표시하며 실제 위젯이나 저장 상태는 건드리지 않는다."""
+    t = themes.THEMES[key]
+    parent.configure(bg=t.panel)
+    head = tk.Frame(parent, bg=t.panel)
+    head.grid(row=0, column=0, columnspan=6, sticky="ew", padx=px(10), pady=px(6))
+    tk.Label(head, text="업무위젯  ✿" if key == "paper" else "업무위젯", bg=t.panel,
+             fg=t.ink, font=F(9, True)).pack(side="left")
+    tk.Label(head, text="⚙    –    ✕", bg=t.panel, fg=t.muted, font=F(10)).pack(side="right")
+    values = ("11/21", "토", "20", "49", "55", "1", "🏫", "🗂", "📁", "💬", "⭐", "3")
+    labels = ("날짜", "요일", "시", "분", "초", "기관접수", "업무포털", "나이스", "에듀파인", "DJE Talk", "업무전용", "결재대기")
+    for i, (value, label) in enumerate(zip(values, labels)):
+        c = tk.Canvas(parent, width=TILE, height=TILE, bg=t.panel, highlightthickness=0)
+        c.grid(row=i//6+1, column=i%6, padx=px(3), pady=px(3))
+        round_rect(c, px(2), px(2), TILE-px(2), TILE-px(2), px(12),
+                   fill=t.hover if i == 4 else t.tile, outline=t.edge)
+        if i < 5:
+            round_rect(c, px(5), px(7), TILE-px(5), px(38), px(7),
+                       fill=t.seconds if i == 4 else t.clock, outline="")
+            c.create_line(px(5), px(23), TILE-px(5), px(23), fill=t.edge)
+        if 6 <= i <= 10:
+            if key == "classic" or not themes.icon(tk, c, HERE0, key, themes.ICON_KEYS[i-6], TILE//2, px(21), px(28)):
+                c.create_text(TILE//2, px(21), text=value, fill=t.accent, font=("Segoe UI Emoji", FS(14)))
+            if i in (7,8,10):
+                c.create_polygon(Widget.chev_pts(False), fill=t.icons[i-6])
+        else:
+            ink = t.accent if i in (4,5,11) or key == "dark" else t.ink
+            c.create_text(TILE//2, px(22), text=value, font=F(12 if not i else 16, True),
+                          fill="#ffffff" if key == "toss" and i == 4 else ink)
+        c.create_text(TILE//2, px(47), text=label, font=fit_font(label, TILE-px(8)),
+                      fill=t.accent if i < 5 else t.ink)

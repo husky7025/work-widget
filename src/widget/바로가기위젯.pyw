@@ -160,7 +160,30 @@ def px(n):
 
 SIZE_W, SIZE_H = px(424), px(190)
 TILE, GAP, PAD = px(60), px(6), px(12)
-PANEL, TILE_BG, EDGE, GREEN, WHITE = "#f2f0eb", "#ffffff", "#e4e0d8", "#00754A", "#212121"   # 스타벅스 톤: 크림 판 / 타일 / 테두리 / 그린 / 글자
+import widget_themes as themes
+try:
+    THEME = themes.selected(K.load_state())
+except (OSError, ValueError):
+    THEME = "classic"
+STYLE = themes.THEMES[THEME]
+CUSTOM, DARK = THEME != "classic", THEME == "dark"
+PANEL, TILE_BG, EDGE, GREEN, WHITE = STYLE.panel, STYLE.tile, STYLE.edge, STYLE.accent, STYLE.ink
+if CUSTOM:
+    themes.configure_aux(STYLE, MEMO, CAL)
+SECOND_BG = STYLE.hover if CUSTOM else "#eef6f2"
+SECOND_EDGE = GREEN if CUSTOM else "#a9cdbf"
+BORDER = EDGE if CUSTOM else "#d6d1c6"
+ACTION_INK = PANEL if DARK else "#ffffff"
+
+
+def panel_ink(color):
+    if not CUSTOM:
+        return color
+    if color.lower() == "#00754a":
+        return GREEN
+    if DARK:
+        return "#ff9d92" if color in ("#c82014", "#b53d30") else STYLE.muted
+    return color
 FONT = "Malgun Gothic"
 # 페이퍼로지 글꼴 — 위젯 폴더의 ttf 를 이 프로그램에서만 쓰게 올린다 (PC에 설치 안 해도 됨 · 실패하면 맑은 고딕)
 _PL = {"r": HERE0 / "Paperlogy-4Regular.ttf", "b": HERE0 / "Paperlogy-7Bold.ttf"}
@@ -244,6 +267,16 @@ MENUS_FILE_NAME = "work_widget_menus.json"   # work_widget_menu.py read 가 적�
 
 FILL_JOBS = {"bokmu": "bokmu_form", "trip": "trip_form", "ot": "ot_form"}   # 펼침 칸 → 나이스 칸 채우기 입력 창 (승인요청은 선생님이 직접)
 FILL_CELLS = [("bokmu", "복무 신청", "복무\n신청"), ("trip", "출장 신청", "출장\n신청"), ("ot", "초과근무 신청", "초과근무\n신청")]
+
+
+if CUSTOM:
+    for _key in ACCENT:
+        _index = themes.ICON_KEYS.index(_key) if _key in themes.ICON_KEYS else 2
+        _color = STYLE.icons[_index]
+        ACCENT[_key] = (_color, themes.mix(TILE_BG, _color, .54), themes.mix(TILE_BG, _color, .14))
+    if DARK:
+        FILL_TONE = ("#ffbe78", "#d28c4a", "#463526")
+        FILL_INK = "#ffdda6"
 
 
 def is_fill_job(job):
@@ -807,6 +840,8 @@ class PackedCard(FlipCard):
         end = self.H * stride
         if len(data) != end + 2 * (a + b):
             raise ValueError("잘못된 시계 조각")
+        if CUSTOM:
+            data = themes.recolor(data, self.table)
         pieces = (data[:end], data[end:end+a], data[end+a:end+a+b],
                   data[end+a+b:end+2*a+b], data[-b:])
         self.cache = {text: pieces}
@@ -850,6 +885,15 @@ def make_clock_card(c, key):
                     top="#e3f0ea" if key == "ss" else None, bottom="#d4e9e2" if key == "ss" else None,
                     line="#a9cdbf" if key == "ss" else None,
                     w=px(54) if wide else None, font_px=15 if wide else 21)
+    if CUSTOM:
+        second = key == "ss"
+        card.bg = SECOND_BG if second else TILE_BG
+        card.color = ("#ffffff" if THEME == "toss" else GREEN) if second else (GREEN if DARK else WHITE)
+        card.top = STYLE.seconds if second else STYLE.clock
+        card.bottom = themes.mix(card.top, "#000000", .09 if DARK else .045)
+        card.line = themes.mix(card.top, card.color, .24)
+        if _CLOCK:
+            card.table = themes.clock_table(card.color, card.top, card.bottom, card.line, card.bg, second)
     card.kind = "d" if wide else "s" if key == "ss" else "n"
     return card
 
@@ -925,7 +969,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         self.root.geometry("%dx%d+%d+%d" % (SIZE_W, SIZE_H, x, y))
         self.bgc = tk.Canvas(self.root, width=SIZE_W, height=SIZE_H, bg=KEY, highlightthickness=0)
         self.bgc.place(x=0, y=0)
-        round_rect(self.bgc, 1, 1, SIZE_W - 2, SIZE_H - 2, px(16), fill=PANEL, outline="#d6d1c6", width=1)
+        round_rect(self.bgc, 1, 1, SIZE_W - 2, SIZE_H - 2, px(16), fill=PANEL, outline=BORDER, width=1)
         tk.Misc.lower(self.bgc)
         self.busy = None
         self.dje_busy = False                 # DJE 메신저 로그인 중 (크롬을 안 쓰므로 self.busy 와 따로 센다)
@@ -942,8 +986,16 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         # 위쪽 줄: 📍(항상 위) ⚙(환경설정) –(트레이로 내리기) ✕(작은 단추로 접기)
         bar = tk.Frame(self.root, bg=PANEL)
         bar.pack(fill="x", padx=PAD - px(4), pady=(px(8), 0))
-        self.title_lb = tk.Label(bar, text="업무위젯", bg=PANEL, fg="#6b6b6b", font=F(9, True))
+        self.title_lb = tk.Label(bar, text="업무위젯  ✿" if THEME == "paper" else "업무위젯", bg=PANEL, fg=WHITE if CUSTOM else "#6b6b6b", font=F(9, True))
         self.title_lb.pack(side="left", padx=(px(10), 0))
+        if THEME == "paper":
+            tape = tk.Canvas(bar, bg=PANEL, width=px(70), height=px(14), highlightthickness=0)
+            tape.place(relx=.5, rely=.5, anchor="center")
+            self.bind_drag(tape)
+            for offset, color in ((1, "#acc69d"), (37, "#f3b58e")):
+                tape.create_rectangle(px(offset), px(2), px(offset+31), px(12), fill=color, outline="")
+                for i in range(offset+3, offset+31, 6):
+                    tape.create_line(px(i), px(2), px(i-3), px(12), fill="#fff2df")
         self.tip = None                       # 제목에 마우스를 올리면 만든 사람이 작게 뜬다
         self.title_lb.bind("<Enter>", lambda e: self.show_tip(), add="+")
         self.title_lb.bind("<Leave>", lambda e: self.hide_tip(), add="+")
@@ -951,14 +1003,14 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
                                ("–", self.minimize, "시스템 트레이로 내리기 (완전 종료: 톱니바퀴 → 위젯 완전 종료)"),
                                ("⚙", self.show_options, "환경설정"),
                                ("📍", self.toggle_pin, "항상 위 켜기/끄기")):
-            b = tk.Label(bar, text=text, bg=PANEL, fg="#5c5c5c", font=F(10), cursor="hand2", padx=px(5))
+            b = tk.Label(bar, text=text, bg=PANEL, fg=STYLE.muted, font=F(10), cursor="hand2", padx=px(5))
             b.pack(side="right")
             b.bind("<Button-1>", lambda e, c=cmd: c())
             if text == "📍":
                 self.pin_label = b
             if text == "⚙":
                 self.gear = b
-        self.pin_label.configure(fg="#5c5c5c" if self.pinned else "#b5b0a5")
+        self.pin_label.configure(fg=STYLE.muted if self.pinned else "#b5b0a5")
         self.bar = bar
         grid = tk.Frame(self.root, bg=PANEL)
         grid.pack(padx=PAD, pady=(px(2), 0))
@@ -976,9 +1028,12 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         for i, key in enumerate(CLOCK_KEYS):
             c = self.make_tile(self.clock_row, 0, i)
             label = CLOCK_LABEL[key]
+            if THEME == "paper":
+                round_rect(c, px(13), px(41), TILE-px(13), px(54), px(8),
+                           fill="#e4ebca" if i%2 == 0 else "#fce0c5", outline="")
             c.create_text(TILE // 2, px(47), text=label, fill=GREEN, font=F(7, True))
             if key == "ss":
-                c.itemconfigure("edge", fill="#eef6f2", outline="#a9cdbf")
+                c.itemconfigure("edge", fill=SECOND_BG, outline=SECOND_EDGE)
             wide = key == "md"                   # «11/21» 다섯 글자 — 카드를 넓히고 글자를 줄인다
             if HAVE_FLIP:
                 num = None
@@ -1020,13 +1075,19 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         buttons = BUTTONS if is_daejeon() else [b if b[0] != "dje" else BUTTON_NOT_DJE for b in BUTTONS]
         if MINE_ON:
             buttons = buttons + [BUTTON_MINE]
+        if CUSTOM:
+            buttons = [(k, icon, label.partition(". ")[2] or label) for k, icon, label in buttons]
         lab_font = min((fit_font(b[2], TILE - px(8)) for b in buttons), key=lambda f: f[1])   # 다섯 칸 모두 같은 크기로
         for i, (kind, icon, label) in enumerate(buttons):
             c = self.make_tile(grid, 2, i, hand=True)
             self.slot_tiles[kind] = c
             acc, badge, tint = ACCENT[kind]
-            c.create_oval(TILE // 2 - px(14), px(7), TILE // 2 + px(14), px(35), fill=badge, outline="")
-            c.create_text(TILE // 2, px(21), text=icon, fill=acc, font=("Segoe UI Emoji", FS(14)))
+            if not CUSTOM or not themes.icon(tk, c, HERE0, THEME, kind, TILE // 2, px(21), px(28)):
+                c.create_oval(TILE // 2 - px(14), px(7), TILE // 2 + px(14), px(35), fill=badge, outline="")
+                c.create_text(TILE // 2, px(21), text=icon, fill=acc, font=("Segoe UI Emoji", FS(14)))
+            if THEME == "paper":
+                round_rect(c, px(5), px(39), TILE-px(5), px(54), px(8),
+                           fill="#e4ebca" if i%2 == 0 else "#fce0c5", outline="")
             c.create_text(TILE // 2, px(46), text=label, fill=WHITE, font=lab_font, anchor="center")
             if kind in SUBMENUS:                  # 펼침 단추 표시: 오른쪽 위 작은 화살표 (펼치면 위로 뒤집힌다)
                 c.create_polygon(self.chev_pts(False), fill=acc, outline="", tags="chev")
@@ -1059,7 +1120,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         self.jeopsu_wait, self.jeopsu_mine, self.jeopsu_due = None, 0, None      # 기관접수대기 건수 · 내 접수(내담당) 건수 · 내담당 중 가장 이른 종료일시
         jc.bind("<Button-1>", lambda e: self.click("jeopsu"))
         jc.bind("<Button-3>", lambda e: (self.refresh_counts_now(), "break")[1])   # 오른쪽 클릭 = 결재대기·기관접수 숫자 새로고침
-        jc.bind("<Enter>", lambda e: jc.itemconfigure("edge", outline="#2b5148", fill="#eef6f2"))
+        jc.bind("<Enter>", lambda e: jc.itemconfigure("edge", outline=GREEN if CUSTOM else "#2b5148", fill=STYLE.hover))
         jc.bind("<Leave>", lambda e: jc.itemconfigure("edge", outline=EDGE, fill=TILE_BG))
         self.jeopsu_busy = False
         self.count_times = {}
@@ -1075,7 +1136,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         hid = st.get("tiles_hidden") if isinstance(st.get("tiles_hidden"), list) else []
         self.tile_vars = {k: tk.BooleanVar(value=k not in hid) for k in self.slot_tiles}
 
-        self.status = tk.Label(self.root, text="", bg=PANEL, fg="#c82014", font=F(8), anchor="w")
+        self.status = tk.Label(self.root, text="", bg=PANEL, fg=panel_ink("#c82014"), font=F(8), anchor="w")
         self.status.pack(fill="x", padx=PAD + px(2), pady=(px(6), 0))
         self.tile_order_init(st)                  # 카드를 끌어 바꾼 자리 되살리기 (v0.19)
         self.build_memo(st)
@@ -1321,7 +1382,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         self.root.geometry("%dx%d" % (SIZE_W, h) + ("" if y is None else "+%d+%d" % (self.root.winfo_x(), y)))
         self.bgc.configure(height=h)
         self.bgc.delete("all")
-        round_rect(self.bgc, 1, 1, SIZE_W - 2, h - 2, px(16), fill=PANEL, outline="#d6d1c6", width=1)
+        round_rect(self.bgc, 1, 1, SIZE_W - 2, h - 2, px(16), fill=PANEL, outline=BORDER, width=1)
 
     # ── 펼침 단추 (나이스 ▾ · 에듀파인 ▾) — 아래로 한 줄 펼치고, 화면 아래가 모자라면 위로 펼친다 ──
     def toggle_sub(self, kind):
@@ -1472,7 +1533,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
             rep.config(text="↻ 매일 같은 시각 (나이스 «일반복» · 주말은 나이스가 뺌)" if many else "끝 날짜를 다른 날로 고르면 매일 같은 시각으로 «일반복»")
             rep.config(fg=FILL_TONE[0] if many else "#8a8a8a")
         self.date_button(df, v_date, start_picked).pack(side="left", anchor="n")
-        tk.Label(df, text=" ~ ", bg=PANEL, font=F(9)).pack(side="left", anchor="n")
+        tk.Label(df, text=" ~ ", bg=PANEL, fg=WHITE, font=F(9)).pack(side="left", anchor="n")
         end_btn = self.date_button(df, v_end_date, multi_note)
         end_btn.pack(side="left", anchor="n")
         lab(2, "시각")
@@ -1487,7 +1548,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         lab(5, "자녀")
         e_child = entry(5, v_child, 12)
         tk.Label(g, text="자녀 = 육아시간일 때만 (자녀가 한 명이면 비워 둬도 돼요)\n병원 진료면 병조퇴·병외출·병지각을 고르세요",
-                 bg=PANEL, fg="#8a8a8a", font=F(8), justify="left").grid(row=6, column=0, columnspan=2, sticky="w", pady=(px(2), 0))
+                 bg=PANEL, fg=panel_ink("#8a8a8a"), font=F(8), justify="left").grid(row=6, column=0, columnspan=2, sticky="w", pady=(px(2), 0))
 
         def on_kind(*_):
             k = kind.get()
@@ -1537,7 +1598,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
             top.iconbitmap(str(HERE0 / "업무위젯.ico"))
         except Exception:
             pass
-        tk.Label(top, text=intro, bg=PANEL, fg="#5c5c5c", font=F(9), justify="left").pack(anchor="w", padx=px(14), pady=(px(12), px(6)))
+        tk.Label(top, text=intro, bg=PANEL, fg=STYLE.muted, font=F(9), justify="left").pack(anchor="w", padx=px(14), pady=(px(12), px(6)))
         g = tk.Frame(top, bg=PANEL)
         g.pack(padx=px(14), anchor="w")
 
@@ -1553,7 +1614,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
     def date_button(self, parent, var, on_pick=None):
         """누르면 작은 달력이 펼쳐지는 날짜 단추 (날짜는 치지 않고 고른다)."""
         f = tk.Frame(parent, bg=PANEL)
-        b = tk.Button(f, text=K.date_label(var.get()), font=F(9), relief="groove", bg=TILE_BG, cursor="hand2", anchor="w")
+        b = tk.Button(f, text=K.date_label(var.get()), font=F(9), relief="groove", bg=TILE_BG, fg=WHITE, cursor="hand2", anchor="w")
         b.pack(anchor="w")
         cal = {"box": None}
 
@@ -1578,18 +1639,18 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         tf = tk.Frame(g, bg=PANEL)
         tf.grid(row=r, column=1, sticky="w", padx=(px(10), 0), pady=px(3))
         tk.Entry(tf, textvariable=v_start, font=F(9), width=6).pack(side="left")
-        tk.Label(tf, text=" ~ ", bg=PANEL, font=F(9)).pack(side="left")
+        tk.Label(tf, text=" ~ ", bg=PANEL, fg=WHITE, font=F(9)).pack(side="left")
         tk.Entry(tf, textvariable=v_end, font=F(9), width=6).pack(side="left")
-        tk.Label(tf, text=note, bg=PANEL, fg="#8a8a8a", font=F(8)).pack(side="left")
+        tk.Label(tf, text=note, bg=PANEL, fg=panel_ink("#8a8a8a"), font=F(8)).pack(side="left")
 
     def fill_buttons(self, top, command):
-        top.err = tk.Label(top, text="", bg=PANEL, fg="#c82014", font=F(9, True))   # 틀린 곳은 이 창 안에 보여 준다
+        top.err = tk.Label(top, text="", bg=PANEL, fg=panel_ink("#c82014"), font=F(9, True))   # 틀린 곳은 이 창 안에 보여 준다
         top.err.pack(anchor="w", padx=px(14), pady=(px(6), 0))
         bf = tk.Frame(top, bg=PANEL)
         bf.pack(pady=(px(4), px(12)))
-        tk.Button(bf, text="나이스에 채우기", font=F(9, True), bg=GREEN, fg="white", relief="flat", padx=px(14), cursor="hand2",
+        tk.Button(bf, text="나이스에 채우기", font=F(9, True), bg=GREEN, fg=ACTION_INK, relief="flat", padx=px(14), cursor="hand2",
                   command=command).pack(side="left", padx=px(4))
-        tk.Button(bf, text="닫기", font=F(9), relief="groove", bg=TILE_BG, padx=px(10), command=top.destroy).pack(side="left", padx=px(4))
+        tk.Button(bf, text="닫기", font=F(9), relief="groove", bg=TILE_BG, fg=WHITE, padx=px(10), command=top.destroy).pack(side="left", padx=px(4))
         top.update_idletasks()
         w, h = top.winfo_reqwidth(), top.winfo_reqheight()
         sw, sh = top.winfo_screenwidth(), top.winfo_screenheight()
@@ -1685,7 +1746,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
                 v_end_date.set(iso)
                 end_btn.refresh()
         self.date_button(df, v_date, start_picked).pack(side="left", anchor="n")
-        tk.Label(df, text=" ~ ", bg=PANEL, font=F(9)).pack(side="left", anchor="n")
+        tk.Label(df, text=" ~ ", bg=PANEL, fg=WHITE, font=F(9)).pack(side="left", anchor="n")
         end_btn = self.date_button(df, v_end_date)
         end_btn.pack(side="left", anchor="n")
         lab(2, "시각")
@@ -1698,7 +1759,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         entry(5, v_contact, 16)
         tk.Label(g, text="같은 시도교육청 안이면 관내, 밖이면 관외 · 연수 출장은 학교 관행에 따라 «출장(연수)»\n"
                          "하루 안의 몇 시간짜리는 «0일 ○시간»으로 맞춰 넣어요 (나이스가 «1일»로 셈하는 것을 고침)",
-                 bg=PANEL, fg="#8a8a8a", font=F(8), justify="left").grid(row=6, column=0, columnspan=2, sticky="w", pady=(px(2), 0))
+                 bg=PANEL, fg=panel_ink("#8a8a8a"), font=F(8), justify="left").grid(row=6, column=0, columnspan=2, sticky="w", pady=(px(2), 0))
         self.fill_buttons(top, lambda: self.trip_fill(top, kind.get(), v_date.get(), v_end_date.get(), v_start.get(), v_end.get(),
                                                       v_place.get().strip(), v_purpose.get().strip(), v_contact.get().strip()))
         e_place.focus_set()
@@ -1767,7 +1828,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
                 cal["box"] = self.multi_date_picker(df, days, refresh)
                 cal["box"].pack(anchor="w", pady=(px(4), px(2)), after=pick_btn)     # 단추 바로 밑에 펼친다
                 pick_btn.config(text="✔ 다 골랐어요 (달력 접기)")
-        pick_btn = tk.Button(df, text="📅 날짜 고르기 (여러 날 가능)", font=F(9), relief="groove", bg=TILE_BG, cursor="hand2", command=toggle)
+        pick_btn = tk.Button(df, text="📅 날짜 고르기 (여러 날 가능)", font=F(9), relief="groove", bg=TILE_BG, fg=WHITE, cursor="hand2", command=toggle)
         pick_btn.pack(anchor="w")
         shown.pack(anchor="w", pady=(px(3), 0))
         tk.Checkbutton(df, text="고른 날 모두 휴일 (공휴일·방학 중 휴일 등 — 토·일은 저절로 휴일)", variable=v_holiday,
@@ -1778,7 +1839,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         e_task = entry(3, v_task, 30)
         tk.Label(g, text="«초과근무시간 합»은 나이스가 셈해요 (평일은 1시간 빠질 수 있어요)\n"
                          "휴일 초과근무는 전날 18시 전에 올려야 사전신청으로 인정돼요",
-                 bg=PANEL, fg="#8a8a8a", font=F(8), justify="left").grid(row=4, column=0, columnspan=2, sticky="w", pady=(px(2), 0))
+                 bg=PANEL, fg=panel_ink("#8a8a8a"), font=F(8), justify="left").grid(row=4, column=0, columnspan=2, sticky="w", pady=(px(2), 0))
         self.fill_buttons(top, lambda: self.ot_fill(top, kind.get(), sorted(days), v_start.get(), v_end.get(),
                                                     v_task.get().strip(), v_holiday.get()))
         e_task.focus_set()
@@ -1794,7 +1855,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         box = tk.Frame(parent, bg=PANEL)
         head = tk.Frame(box, bg=PANEL)
         head.pack(fill="x")
-        title = tk.Label(head, bg=PANEL, font=fb)
+        title = tk.Label(head, bg=PANEL, fg=WHITE, font=fb)
         grid = tk.Frame(box, bg=PANEL)
         grid.pack()
 
@@ -1823,7 +1884,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
             title.config(text="%d년 %d월" % (y, m))
             for i, dn in enumerate("일월화수목금토"):
                 tk.Label(grid, text=dn, bg=PANEL, font=f, width=3,
-                         fg="#c0392b" if i == 0 else "#1b6fb5" if i == 6 else "#8a7a68").grid(row=0, column=i)
+                         fg=STYLE.muted if DARK else "#c0392b" if i == 0 else "#1b6fb5" if i == 6 else "#8a7a68").grid(row=0, column=i)
             today = date.today().isoformat()
             for r, week in enumerate(calendar.Calendar(firstweekday=6).monthdayscalendar(y, m), start=1):
                 for c, dd in enumerate(week):
@@ -1833,10 +1894,10 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
                     on = iso in days
                     tk.Button(grid, text=str(dd), width=3, relief="flat", bd=0, font=f, cursor="hand2",
                               bg=FILL_TONE[0] if on else FILL_TONE[2] if iso == today else "white",
-                              fg="white" if on else "#c0392b" if c == 0 else "#1b6fb5" if c == 6 else "#3b2f25",
+                              fg=ACTION_INK if on else FILL_INK if DARK and iso == today else "#c0392b" if c == 0 else "#1b6fb5" if c == 6 else "#3b2f25",
                               activebackground=FILL_TONE[1], command=lambda iso=iso: flip(iso)).grid(row=r, column=c, padx=1, pady=1)
-        tk.Button(head, text="◀", relief="flat", bd=0, bg=PANEL, font=f, cursor="hand2", command=lambda: move(-1)).pack(side="left", padx=4)
-        tk.Button(head, text="▶", relief="flat", bd=0, bg=PANEL, font=f, cursor="hand2", command=lambda: move(1)).pack(side="right", padx=4)
+        tk.Button(head, text="◀", relief="flat", bd=0, bg=PANEL, fg=WHITE, font=f, cursor="hand2", command=lambda: move(-1)).pack(side="left", padx=4)
+        tk.Button(head, text="▶", relief="flat", bd=0, bg=PANEL, fg=WHITE, font=f, cursor="hand2", command=lambda: move(1)).pack(side="right", padx=4)
         title.pack(side="left", expand=True)
         draw()
         return box
@@ -1981,7 +2042,10 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
     def make_tile(self, parent, r, c, hand=False):
         cv = tk.Canvas(parent, width=TILE, height=TILE, bg=PANEL, highlightthickness=0, cursor="hand2" if hand else "")
         cv.grid(row=r, column=c, padx=GAP // 2, pady=GAP // 2)
-        round_rect(cv, px(2), px(2), TILE - px(2), TILE - px(2), px(12), fill=TILE_BG, outline=EDGE, width=1, tags="edge")
+        radius = px({"toss": 8, "apple": 16, "dark": 10}.get(THEME, 12))
+        if THEME in ("apple", "paper"):
+            round_rect(cv, px(2), px(4), TILE - px(2), TILE, radius, fill=EDGE, outline="")
+        round_rect(cv, px(2), px(2), TILE - px(2), TILE - px(2), radius, fill=TILE_BG, outline=EDGE, width=1, tags="edge")
         if not hand:
             self.bind_drag(cv)
         self.tiles.append(cv)
@@ -2045,7 +2109,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
 
     # ── 단추 ──
     def say(self, text, color="#c82014"):
-        self.status.configure(text=text, fg=color)
+        self.status.configure(text=text, fg=panel_ink(color))
 
     def click(self, kind):
         if self.arranging:                          # 카드 자리 바꾸는 동안은 눌러도 열리지 않는다
@@ -2182,7 +2246,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         else:
             steps = ("멈춘 까닭: %s\n\n나이스 창에 채워진 데까지 남아 있으면 거기서 마저 채우거나, 창을 닫고 다시 해 보세요."
                      % (err or "알 수 없음 — ⚙ → 도움말·업데이트 → 문제 해결용 기록 복사"))
-        tk.Label(body, text=steps, bg=PANEL, fg="#4b4b4b", font=F(9), justify="left", wraplength=px(380)).pack(anchor="w", pady=(px(10), 0))
+        tk.Label(body, text=steps, bg=PANEL, fg=panel_ink("#4b4b4b"), font=F(9), justify="left", wraplength=px(380)).pack(anchor="w", pady=(px(10), 0))
         b = tk.Button(inner, text="확인", font=F(10, True), bg=acc, fg="white", relief="flat", padx=px(24), cursor="hand2", command=top.destroy)
         b.pack(pady=(px(6), px(16)))
         top.bind("<Return>", lambda e: top.destroy())
@@ -2236,13 +2300,15 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         if res:
             wait, urgent = res
             color = "#c82014" if urgent else ("#b7791f" if wait else GREEN)
+            if DARK:
+                color = "#ffaaa2" if urgent else ("#ffdb80" if wait else GREEN)
             self.sanctn_cv.itemconfigure(self.sanctn_num, text=str(wait), fill=color)
             self.sanctn_cv.itemconfigure(self.sanctn_lab, text="에듀파인\n" + ("긴급 %d" % urgent if urgent else "결재대기"))
             # 결재대기가 있으면 칸 바탕·테두리에 색을 넣는다 (긴급 = 붉은 음영, 일반 = 노란 음영)
             if urgent:
-                self.sanctn_look = ("#fde3df", "#c82014", 2, True)
+                self.sanctn_look = ("#512933" if DARK else "#fde3df", "#ff8479" if DARK else "#c82014", 2, True)
             elif wait:
-                self.sanctn_look = ("#fff0c2", "#e0a526", 2, True)
+                self.sanctn_look = ("#403423" if DARK else "#fff0c2", "#e0a526", 2, True)
             else:
                 self.sanctn_look = (TILE_BG, EDGE, 1, False)
             self.paint_sanctn()
@@ -2262,7 +2328,9 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
                 self.say("⚠️ " + reason, "#c82014")
 
     # 반짝임 색: (옅은 바탕, 진한 바탕, 옅은 테두리, 진한 테두리) — 이 사이를 숨 쉬듯 오간다
-    GLOW = {"#fde3df": ("#fff3f1", "#fbcfc8", "#efb0a7", "#c82014"),
+    GLOW = {"#512933": ("#44232c", "#69333b", "#da7872", "#ff958a"),
+            "#403423": ("#362d22", "#554428", "#b88538", "#ffcf69"),
+            "#fde3df": ("#fff3f1", "#fbcfc8", "#efb0a7", "#c82014"),
             "#fff0c2": ("#fff9e6", "#ffe597", "#f1d48a", "#e0a526")}
     GLOW_PERIOD = 2.4            # 한 번 숨 쉬는 데 걸리는 초
     GLOW_TICK = 150              # 색을 바꾸는 간격 (ms) — 50ms 였을 때 이 반짝임만으로 CPU 약 2.7% (2026-11-24 실측) · 2.4초 숨쉬기엔 150ms 로 충분
@@ -2274,7 +2342,10 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
             self.sanctn_hover = hover
         fill, outline, width, alert = self.sanctn_look
         if self.sanctn_hover:
-            fill, outline, width = (("#fbd2cc" if fill == "#fde3df" else "#ffe69a"), outline, 3) if alert else ("#eef6f2", GREEN, 1)
+            if DARK:
+                fill, outline, width = (self.GLOW[fill][1], outline, 3) if alert else (STYLE.hover, GREEN, 1)
+            else:
+                fill, outline, width = (("#fbd2cc" if fill == "#fde3df" else "#ffe69a"), outline, 3) if alert else (STYLE.hover, GREEN, 1)
         self.sanctn_cv.itemconfigure("edge", fill=fill, outline=outline, width=width)
         glowing = alert and self.glow_on and not LITE and fill in self.GLOW
         if glowing and self.glow_id is None:
@@ -2630,12 +2701,14 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         try:
             d = datetime.strptime(due[:10], "%Y-%m-%d").date()
         except (TypeError, ValueError):
-            return "#1a1a1a"
+            return WHITE if DARK else "#1a1a1a"
         left = (d - (today or datetime.now().date())).days
         if left > 5:
-            return "#1a1a1a"
+            return WHITE if DARK else "#1a1a1a"
         t = (6 - max(0, left)) / 6.0               # 5일 전 1/6 → 하루마다 조금씩 → 당일 1(완전한 빨강)
         a, b = (0x1a, 0x1a, 0x1a), (0xe0, 0x14, 0x14)
+        if DARK:
+            return themes.mix(WHITE, "#ff8375", t)
         return "#%02x%02x%02x" % tuple(round(x + (y - x) * t) for x, y in zip(a, b))
 
     def paint_jeopsu(self):
@@ -2647,7 +2720,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
             self.jeopsu_cv.itemconfigure(self.jeopsu_num, text=str(self.jeopsu_mine), fill=self.due_color(self.jeopsu_due))
         else:
             self.jeopsu_cv.itemconfigure(self.jeopsu_lab, text="교데통\n기관접수")
-            self.jeopsu_cv.itemconfigure(self.jeopsu_num, text=str(self.jeopsu_wait), fill="#2b5148" if self.jeopsu_wait else GREEN)
+            self.jeopsu_cv.itemconfigure(self.jeopsu_num, text=str(self.jeopsu_wait), fill="#2b5148" if self.jeopsu_wait and not CUSTOM else GREEN)
 
     def show_jeopsu(self, res, reason, from_check):
         if from_check or res is not None:
@@ -2907,7 +2980,7 @@ if failed:
     def toggle_pin(self):
         self.pinned = not self.pinned
         self.root.attributes("-topmost", self.pinned)
-        self.pin_label.configure(fg="#5c5c5c" if self.pinned else "#b5b0a5")
+        self.pin_label.configure(fg=STYLE.muted if self.pinned else "#b5b0a5")
         K.save_state(pinned=self.pinned)
 
     def open_setup(self):
@@ -3071,14 +3144,14 @@ if failed:
             return
         c, s = self.bubble_cv, BUB
         c.delete("all")
-        c.create_oval(1, 1, s - 2, s - 2, fill=PANEL, outline="#d6d1c6", width=1)
+        c.create_oval(1, 1, s - 2, s - 2, fill=PANEL, outline=BORDER, width=1)
         wait, urgent = self.sanctn_badge or (0, 0)
         if wait:
             fill, edge, color = ("#fde3df", "#c82014", "#c82014") if urgent else ("#fff0c2", "#e0a526", "#b7791f")
             c.create_oval(px(5), px(5), s - px(6), s - px(6), fill=fill, outline=edge, width=2)
             c.create_text(s // 2, s // 2, text=str(wait) if wait < 100 else "99+", fill=color, font=F(13 if wait < 100 else 10, True))
         else:
-            c.create_oval(px(5), px(5), s - px(6), s - px(6), fill="#eef6f2", outline="#a9cdbf", width=1)
+            c.create_oval(px(5), px(5), s - px(6), s - px(6), fill=SECOND_BG, outline=SECOND_EDGE, width=1)
             c.create_text(s // 2, s // 2, text="업무", fill=GREEN, font=F(9, True))
 
     def keep_bubble_visible(self):

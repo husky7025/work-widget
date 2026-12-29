@@ -9,7 +9,7 @@ import tempfile
 FORMAT = "work-widget/1"
 LIMIT = 16 * 1024 * 1024
 FLAGS = ("pinned", "memo_on", "cal_on", "mine_tile", "lite", "notify_sanctn", "glow_sanctn")
-FIELDS = FLAGS + ("cal_fold", "fold_after", "ui_scale", "opacity", "tile_pos", "tiles_hidden",
+FIELDS = FLAGS + ("theme", "cal_fold", "fold_after", "ui_scale", "opacity", "tile_pos", "tiles_hidden",
                   "clock_cards", "submenus", "events", "memos", "memo")
 
 
@@ -25,6 +25,9 @@ def check_data(data, job_ok):
     for k, low, high in (("opacity", .3, 1), ("fold_after", 0, 600)):
         if k in data:
             require(type(data[k]) in (float, int) and low <= data[k] <= high)
+    if "theme" in data:
+        from widget_themes import selected
+        require(selected(data) == data["theme"])
     require(data.get("ui_scale", 100) in (70, 85, 100, 120))
     require(data.get("cal_fold", 0) in (0, 1, 2))
     require(isinstance(data.get("memo", ""), str))

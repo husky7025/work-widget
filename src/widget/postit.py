@@ -15,11 +15,13 @@ import uuid
 from datetime import datetime, timedelta
 from tkinter import messagebox
 
+ADD_INK, MORE_INK = "#00754A", "#6b6b6b"
 YEL = "#fff3c4"       # 포스트잇 바탕
 YEL_D = "#f7e39a"     # 머리줄·열린 칩
 EDGE = "#e2cd73"
 INK = "#2b2b2b"
 HINT = "#a39a73"
+EMPTY_INK = HINT
 DONE = "#a8a49b"
 ALARM_EVERY = 1000   # 알림 시각을 몇 ms 마다 볼지 (시각은 분 단위라 1초면 늦어도 1초)
 CHIP_MAX = 4          # 메모 줄에 칩을 몇 개까지 (나머지는 «외 N개 ▾»)
@@ -304,10 +306,10 @@ class MemoStrip(tk.Frame):
         self.save_job = None
         self.dirty = self.save_failed = False
         self.active = True
-        tk.Label(self, text="📝", bg=bg, font=font(9)).pack(side="left", padx=(px(2), px(2)))
+        tk.Label(self, text="📝", bg=bg, fg=MORE_INK, font=font(9)).pack(side="left", padx=(px(2), px(2)))
         self.chips = tk.Frame(self, bg=bg)
         self.chips.pack(side="left", fill="x", expand=True)
-        add = tk.Label(self, text="＋ 새 메모", bg=bg, fg="#00754A", font=font(8, True), cursor="hand2", padx=px(4))
+        add = tk.Label(self, text="＋ 새 메모", bg=bg, fg=ADD_INK, font=font(8, True), cursor="hand2", padx=px(4))
         add.pack(side="right")
         add.bind("<Button-1>", lambda e: self.new())
         self.refresh()
@@ -350,13 +352,13 @@ class MemoStrip(tk.Frame):
             w.destroy()
         px = self.px
         if not self.memos:
-            tk.Label(self.chips, text="메모가 없어요 — ＋ 새 메모", bg=self.bg, fg=HINT, font=self.font(8)).pack(side="left")
+            tk.Label(self.chips, text="메모가 없어요 — ＋ 새 메모", bg=self.bg, fg=EMPTY_INK, font=self.font(8)).pack(side="left")
             return
         for m in self.memos[:CHIP_MAX]:
             self._chip(m)
         rest = self.memos[CHIP_MAX:]
         if rest:
-            more = tk.Label(self.chips, text="외 %d개 ▾" % len(rest), bg=self.bg, fg="#6b6b6b", font=self.font(8), cursor="hand2", padx=px(3))
+            more = tk.Label(self.chips, text="외 %d개 ▾" % len(rest), bg=self.bg, fg=MORE_INK, font=self.font(8), cursor="hand2", padx=px(3))
             more.pack(side="left", padx=(px(2), 0))
             more.bind("<Button-1>", lambda e: self._more_menu(e, rest))
 

@@ -46,7 +46,7 @@ class TodayMixin:
         head.pack(fill="x", padx=px(14), pady=px(12))
         title = tk.Label(head, font=F(13, True), fg=GREEN, bg=PANEL)
         title.pack(side="left")
-        total = tk.Label(head, font=F(9), fg="#5c5c5c", bg=PANEL)
+        total = tk.Label(head, font=F(9), fg=STYLE.muted, bg=PANEL)
         total.pack(side="right")
         box = tk.Frame(win, bg=PANEL)
         box.pack(fill="both", expand=True, padx=px(14))
@@ -58,13 +58,13 @@ class TodayMixin:
         scroll.pack(side="right", fill="y")
         tree.configure(yscrollcommand=scroll.set)
         tree.pack(fill="both", expand=True)
-        tree.tag_configure("heading", background="#e6f1ec", foreground=GREEN, font=F(9, True))
+        tree.tag_configure("heading", background=STYLE.hover if CUSTOM else "#e6f1ec", foreground=GREEN, font=F(9, True))
         tree.tag_configure("late", foreground="#b53d30")
         tree.tag_configure("empty", foreground="#78756e")
         if CAL:
             for key, color in CAL.COLORS.items():
                 tree.tag_configure(key, foreground=color)
-        detail = tk.Label(win, bg=PANEL, fg="#57534c", font=F(9), anchor="w", justify="left",
+        detail = tk.Label(win, bg=PANEL, fg=panel_ink("#57534c"), font=F(9), anchor="w", justify="left",
                           wraplength=px(384), height=2)
         detail.pack(fill="x", padx=px(16), pady=px(6))
         actions = tk.Frame(win, bg=PANEL)
@@ -130,7 +130,7 @@ class TodayMixin:
 
         def button(text, cmd, primary=False):
             b = tk.Button(actions, text=text, command=cmd, font=F(9, True), bg=GREEN if primary else TILE_BG,
-                          fg="white" if primary else WHITE, relief="groove", padx=px(10))
+                          fg=ACTION_INK if primary else WHITE, relief="groove", padx=px(10))
             b.pack(side="left", padx=(0, px(5)))
             return b
 

@@ -43,7 +43,7 @@ class PickerMixin:
                     for x in chosen[kind] if key(x["job"]) not in have]
             return out
 
-        head = tk.Label(top, bg=PANEL, fg="#5c5c5c", font=F(9), justify="left", anchor="w")
+        head = tk.Label(top, bg=PANEL, fg=STYLE.muted, font=F(9), justify="left", anchor="w")
         head.pack(fill="x", padx=px(12), pady=(px(10), px(4)))
         nb = ttk.Notebook(top)
         nb.pack(fill="both", expand=True, padx=px(10))
@@ -74,7 +74,7 @@ class PickerMixin:
             bf.pack(fill="x", pady=(px(4), 0))
             views[kind] = {"tv": tv, "lb": lb, "map": {}}
             for t, cmd in (("▲ 위로", lambda k=kind: move(k, -1)), ("▼ 아래로", lambda k=kind: move(k, 1)), ("빼기", lambda k=kind: remove(k))):
-                tk.Button(bf, text=t, font=F(9), command=cmd, relief="groove", bg=TILE_BG).pack(side="left", expand=True, fill="x", padx=1)
+                tk.Button(bf, text=t, font=F(9), command=cmd, relief="groove", bg=TILE_BG, fg=WHITE).pack(side="left", expand=True, fill="x", padx=1)
             tk.Button(rf, text="＋ 내 프로그램 넣기", font=F(9, True), command=lambda k=kind: add_mine(k), relief="groove",
                       bg=TILE_BG, fg=GREEN).pack(fill="x", pady=(px(4), 0))
             tv.bind("<<TreeviewSelect>>", lambda e, k=kind: toggle(k))
@@ -118,7 +118,7 @@ class PickerMixin:
             if any(key(x["job"]) == k for x in chosen[kind]):
                 chosen[kind] = [x for x in chosen[kind] if key(x["job"]) != k]
             elif len(chosen[kind]) >= SUB_MAX:
-                head.configure(text="펼침 칸은 %d개까지예요 — 오른쪽에서 하나를 뺀 뒤 넣어 주세요" % SUB_MAX, fg="#c82014")
+                head.configure(text="펼침 칸은 %d개까지예요 — 오른쪽에서 하나를 뺀 뒤 넣어 주세요" % SUB_MAX, fg=panel_ink("#c82014"))
                 return
             else:
                 chosen[kind].append({"name": o["name"], "job": o["job"]})
@@ -144,7 +144,7 @@ class PickerMixin:
         def add_mine(kind):
             """«내 프로그램» 칸 넣기 — 프로그램·파일·폴더를 고르거나 웹 주소를 적고, 칸 이름을 정한다."""
             if len(chosen[kind]) >= SUB_MAX:
-                head.configure(text="펼침 칸은 %d개까지예요 — 오른쪽에서 하나를 뺀 뒤 넣어 주세요" % SUB_MAX, fg="#c82014")
+                head.configure(text="펼침 칸은 %d개까지예요 — 오른쪽에서 하나를 뺀 뒤 넣어 주세요" % SUB_MAX, fg=panel_ink("#c82014"))
                 return
             d = tk.Toplevel(top)
             d.title("내 프로그램 넣기")
@@ -154,7 +154,7 @@ class PickerMixin:
             d.resizable(False, False)
             name_v, path_v = tk.StringVar(), tk.StringVar()
             msg = tk.Label(d, text="설치된 프로그램을 고르거나, 웹 주소(https://…)를 붙여 넣거나, 파일·폴더를 고르세요",
-                           bg=PANEL, fg="#5c5c5c", font=F(9), anchor="w", justify="left")
+                           bg=PANEL, fg=STYLE.muted, font=F(9), anchor="w", justify="left")
             msg.grid(row=0, column=0, columnspan=4, sticky="we", padx=px(12), pady=(px(10), px(6)))
             apps = installed_apps()
             app_path = dict(apps)
@@ -193,10 +193,10 @@ class PickerMixin:
                     base = os.path.basename(p.rstrip("\\")) or p
                     name_v.set(os.path.splitext(base)[0] if os.path.isfile(p) else base)
 
-            tk.Button(d, text="파일…", font=F(9), relief="groove", bg=TILE_BG,
+            tk.Button(d, text="파일…", font=F(9), relief="groove", bg=TILE_BG, fg=WHITE,
                       command=lambda: picked(filedialog.askopenfilename(parent=d, title="열 프로그램이나 파일 고르기"))
                       ).grid(row=2, column=2, padx=(px(4), 0))
-            tk.Button(d, text="폴더…", font=F(9), relief="groove", bg=TILE_BG,
+            tk.Button(d, text="폴더…", font=F(9), relief="groove", bg=TILE_BG, fg=WHITE,
                       command=lambda: picked(filedialog.askdirectory(parent=d, title="열 폴더 고르기"))
                       ).grid(row=2, column=3, padx=(px(4), px(12)))
             tk.Label(d, text="칸 이름", bg=PANEL, fg=WHITE, font=F(9, True)).grid(row=3, column=0, sticky="w", padx=(px(12), px(6)), pady=px(6))
@@ -208,17 +208,17 @@ class PickerMixin:
                 if p and not re.match(r"(?i)https?://", p) and not is_store_app(p):
                     p = os.path.normpath(p)               # C:/a/b 처럼 적어도 C:\a\b 로
                 if not open_target_ok(p):
-                    msg.configure(text="열 것이 비었거나 이상해요 — 프로그램을 고르거나, C:\\… 경로나 https:// 주소를 적어 주세요", fg="#c82014")
+                    msg.configure(text="열 것이 비었거나 이상해요 — 프로그램을 고르거나, C:\\… 경로나 https:// 주소를 적어 주세요", fg=panel_ink("#c82014"))
                     return
                 if not re.match(r"(?i)https?://", p) and not is_store_app(p) and not os.path.exists(p):
-                    msg.configure(text="그 경로에 파일·폴더가 없어요 — 프로그램 목록이나 [파일…]·[폴더…]로 골라 주세요", fg="#c82014")
+                    msg.configure(text="그 경로에 파일·폴더가 없어요 — 프로그램 목록이나 [파일…]·[폴더…]로 골라 주세요", fg=panel_ink("#c82014"))
                     return
                 if not n:
-                    msg.configure(text="칸 이름을 적어 주세요 (위젯 칸에 보일 글자)", fg="#c82014")
+                    msg.configure(text="칸 이름을 적어 주세요 (위젯 칸에 보일 글자)", fg=panel_ink("#c82014"))
                     return
                 job = ["open", p]
                 if any(key(x["job"]) == key(job) for x in chosen[kind]):
-                    msg.configure(text="이미 펼침 칸에 있어요", fg="#c82014")
+                    msg.configure(text="이미 펼침 칸에 있어요", fg=panel_ink("#c82014"))
                     return
                 chosen[kind].append({"name": n, "job": job})
                 fill(kind)
@@ -226,8 +226,8 @@ class PickerMixin:
 
             bb = tk.Frame(d, bg=PANEL)
             bb.grid(row=4, column=0, columnspan=4, sticky="e", padx=px(12), pady=(px(4), px(10)))
-            tk.Button(bb, text="넣기", font=F(9, True), relief="groove", bg=GREEN, fg="#ffffff", padx=px(10), command=ok).pack(side="right", padx=px(3))
-            tk.Button(bb, text="취소", font=F(9), relief="groove", bg=TILE_BG, padx=px(10), command=d.destroy).pack(side="right", padx=px(3))
+            tk.Button(bb, text="넣기", font=F(9, True), relief="groove", bg=GREEN, fg=ACTION_INK, padx=px(10), command=ok).pack(side="right", padx=px(3))
+            tk.Button(bb, text="취소", font=F(9), relief="groove", bg=TILE_BG, fg=WHITE, padx=px(10), command=d.destroy).pack(side="right", padx=px(3))
             d.bind("<Return>", lambda e: ok())
             d.bind("<Escape>", lambda e: d.destroy())
             d.update_idletasks()
@@ -237,9 +237,9 @@ class PickerMixin:
         def show_head():
             cat = state["cat"]
             if cat:
-                head.configure(fg="#5c5c5c", text="내 메뉴를 읽은 때: %s   (역할·권한이 바뀌었으면 [내 메뉴 다시 읽기])" % cat.get("read_at", "?"))
+                head.configure(fg=STYLE.muted, text="내 메뉴를 읽은 때: %s   (역할·권한이 바뀌었으면 [내 메뉴 다시 읽기])" % cat.get("read_at", "?"))
             else:
-                head.configure(fg="#c82014", text="아직 내 메뉴를 읽지 않았어요 — 아래 [내 메뉴 읽어오기]를 누르면 나이스·에듀파인에 로그인해서\n"
+                head.configure(fg=panel_ink("#c82014"), text="아직 내 메뉴를 읽지 않았어요 — 아래 [내 메뉴 읽어오기]를 누르면 나이스·에듀파인에 로그인해서\n"
                                                   "선생님 계정의 메뉴 목록을 읽어 와요 (1분쯤, 화면은 옮기지 않아요)")
 
         def reset():
@@ -274,7 +274,7 @@ class PickerMixin:
         for t, cmd, side in (("저장", save, "right"), ("되돌리기", close, "right"), ("기본값으로", reset, "left"),
                              ("내 메뉴 읽어오기" if not state["cat"] else "내 메뉴 다시 읽기", self.read_menus, "left")):
             tk.Button(bot, text=t, font=F(9, t == "저장"), command=cmd, relief="groove", padx=px(10),
-                      bg=GREEN if t == "저장" else TILE_BG, fg="#ffffff" if t == "저장" else WHITE).pack(side=side, padx=px(3))
+                      bg=GREEN if t == "저장" else TILE_BG, fg=ACTION_INK if t == "저장" else WHITE).pack(side=side, padx=px(3))
         for k in chosen:
             fill(k)
         show_head()

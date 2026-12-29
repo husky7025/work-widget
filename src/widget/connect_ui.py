@@ -286,11 +286,11 @@ class ConnectMixin:
             pop.configure(bg=GREEN)
             inner = tk.Frame(pop, bg="#ffffff")
             inner.pack(padx=2, pady=2)
-            tk.Label(inner, text="💬 선생님이 접속했어요", bg="#ffffff", fg=GREEN, font=F(11, True)).pack(padx=px(22), pady=(px(12), px(4)))
+            tk.Label(inner, text="💬 선생님이 접속했어요", bg="#ffffff", fg="#00754A" if DARK else GREEN, font=F(11, True)).pack(padx=px(22), pady=(px(12), px(4)))
             pop._list = tk.Label(inner, bg="#ffffff", font=F(10), justify="left")
             pop._list.pack(padx=px(22))
             tk.Button(inner, text="닫기", font=F(9, True), command=pop.destroy, relief="groove", padx=px(18),
-                      bg=GREEN, fg="#ffffff").pack(pady=px(10))
+                      bg=GREEN, fg=ACTION_INK).pack(pady=px(10))
             pop._rows = {}
         stamp = time.strftime("%H:%M")
         for name in names:
@@ -317,7 +317,7 @@ class ConnectMixin:
         br.pack(fill="x", pady=(px(4), 0))
         tk.Button(br, text="선생님 고르기", font=F(9), command=self.open_connect_picker, relief="groove", padx=px(10),
                   bg=TILE_BG, fg=WHITE).pack(side="left")
-        self.connect_count = tk.Label(br, text="  %d명 고름" % len(people), bg=PANEL, fg="#5c5c5c", font=F(9))
+        self.connect_count = tk.Label(br, text="  %d명 고름" % len(people), bg=PANEL, fg=STYLE.muted, font=F(9))
         self.connect_count.pack(side="left")
         tk.Button(br, text="명단 삭제", font=F(9), command=self.clear_connect_people, relief="groove",
                   padx=px(8), bg=TILE_BG, fg=WHITE).pack(side="right")
@@ -328,10 +328,10 @@ class ConnectMixin:
         tk.Spinbox(cr, from_=0, to=3600, increment=5, width=5, textvariable=self.connect_close_var, font=F(9),
                    relief="solid", bd=1).pack(side="left", padx=px(6))
         self.connect_close_var.set(str(self.connect_close_after()))     # Spinbox 가 처음 값을 덮어쓰지 않게
-        tk.Label(cr, text="초  (0 = 계속 떠 있음)", bg=PANEL, fg="#5c5c5c", font=F(9)).pack(side="left")
+        tk.Label(cr, text="초  (0 = 계속 떠 있음)", bg=PANEL, fg=STYLE.muted, font=F(9)).pack(side="left")
         self.connect_close_var.trace_add("write", self.save_connect_close)
         tk.Label(box, text="DJE 로그인 필요 · 기본 %d초 간격(응답 지연 시 연장) · 이 PC에만 저장" % (10 if LITE else CONNECT_EVERY_MS // 1000),
-                 bg=PANEL, fg="#7a756a", font=F(8), anchor="w").pack(fill="x")
+                 bg=PANEL, fg=panel_ink("#7a756a"), font=F(8), anchor="w").pack(fill="x")
 
     def save_connect_close(self, *_):
         text = self.connect_close_var.get().strip()
@@ -422,7 +422,7 @@ class ConnectMixin:
         top.configure(bg=PANEL)
         top.attributes("-topmost", True)
         query = tk.StringVar()
-        tk.Label(top, text="이름이나 그룹으로 찾기", bg=PANEL, fg="#5c5c5c", font=F(9)).pack(anchor="w", padx=px(10), pady=(px(8), 0))
+        tk.Label(top, text="이름이나 그룹으로 찾기", bg=PANEL, fg=STYLE.muted, font=F(9)).pack(anchor="w", padx=px(10), pady=(px(8), 0))
         entry = tk.Entry(top, textvariable=query, font=F(10), relief="solid", bd=1)
         entry.pack(fill="x", padx=px(10), pady=px(4))
         try:
@@ -495,7 +495,7 @@ class ConnectMixin:
             top.destroy()
             self.settings_note("%d명의 접속 알림을 켰어요" % len(people) if people else "접속 알림을 껐어요")
 
-        tk.Button(bottom, text="저장", font=F(9, True), command=save, relief="groove", padx=px(16), bg=GREEN, fg="#ffffff").pack(side="right")
+        tk.Button(bottom, text="저장", font=F(9, True), command=save, relief="groove", padx=px(16), bg=GREEN, fg=ACTION_INK).pack(side="right")
         tk.Button(bottom, text="취소", font=F(9), command=top.destroy, relief="groove", padx=px(10), bg=TILE_BG, fg=WHITE).pack(side="right", padx=(0, px(8)))
         tk.Button(bottom, text="전체 선택", font=F(9), command=lambda: set_shown(True), relief="groove", padx=px(8),
                   bg=TILE_BG, fg=WHITE).pack(side="left")
