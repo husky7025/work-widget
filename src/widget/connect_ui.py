@@ -163,6 +163,7 @@ class ConnectMixin:
     connect_prev = None
     connect_job = None
     _connect_pop = None
+    connect_close_job = None
 
     def connect_saved(self):
         st = K.load_state()
@@ -205,8 +206,24 @@ class ConnectMixin:
 
         self.connect_job = self.root.after(200, done)
 
+    def connect_close_after(self):
+        """알림창이 저절로 닫히기까지의 초. 0 이면 «닫기»를 누를 때까지 남는다."""
+        try:
+            return min(3600, max(0, int(K.load_state().get("connect_close_s", 0))))
+        except (TypeError, ValueError):
+            return 0
+
+    def connect_arm_close(self, pop):
+        """자동 닫기 시계를 (다시) 건다 — 새로 접속한 분이 덧붙으면 처음부터 센다."""
+        if self.connect_close_job is not None:
+            self.root.after_cancel(self.connect_close_job)
+            self.connect_close_job = None
+        secs = self.connect_close_after()
+        if secs:
+            self.connect_close_job = self.root.after(secs * 1000, lambda: pop.winfo_exists() and pop.destroy())
+
     def connect_popup(self, names):
-        """화면 오른쪽 아래 알림 — 닫을 때까지 남고, 새로 접속한 분은 아래에 덧붙인다."""
+        """화면 오른쪽 아래 알림 — 닫거나 정한 시간이 지날 때까지 남고, 새로 접속한 분은 아래에 덧붙인다."""
         pop = self._connect_pop
         if pop is None or not pop.winfo_exists():
             pop = self._connect_pop = tk.Toplevel(self.root)
@@ -230,6 +247,7 @@ class ConnectMixin:
         w, h = pop.winfo_reqwidth(), pop.winfo_reqheight()
         x, y = K.fit_on_screen(pop.winfo_screenwidth() - w - px(12), pop.winfo_screenheight() - h - px(60), w, h)
         pop.geometry("+%d+%d" % (x, y))
+        self.connect_arm_close(pop)
         try:
             winsound.MessageBeep(winsound.MB_ICONASTERISK)
         except RuntimeError:
@@ -247,8 +265,26 @@ class ConnectMixin:
                   bg=TILE_BG, fg=WHITE).pack(side="left")
         self.connect_count = tk.Label(br, text="  %d명 고름" % len(people), bg=PANEL, fg="#5c5c5c", font=F(9))
         self.connect_count.pack(side="left")
+        cr = tk.Frame(box, bg=PANEL)
+        cr.pack(fill="x", pady=(px(4), 0))
+        self.connect_close_var = tk.StringVar(value=str(self.connect_close_after()))
+        tk.Label(cr, text="알림창 자동 닫기", bg=PANEL, fg=WHITE, font=F(9)).pack(side="left")
+        tk.Spinbox(cr, from_=0, to=3600, increment=5, width=5, textvariable=self.connect_close_var, font=F(9),
+                   relief="solid", bd=1).pack(side="left", padx=px(6))
+        self.connect_close_var.set(str(self.connect_close_after()))     # Spinbox 가 처음 값을 덮어쓰지 않게
+        tk.Label(cr, text="초  (0 = 계속 떠 있음)", bg=PANEL, fg="#5c5c5c", font=F(9)).pack(side="left")
+        self.connect_close_var.trace_add("write", self.save_connect_close)
         tk.Label(box, text="DJE 메신저에 로그인돼 있어야 해요 · 약 %d초마다 확인 · 이름은 이 PC에만 저장" % (10 if LITE else CONNECT_EVERY_MS // 1000),
                  bg=PANEL, fg="#7a756a", font=F(8), anchor="w").pack(fill="x")
+
+    def save_connect_close(self, *_):
+        text = self.connect_close_var.get().strip()
+        if not text.isdigit():                       # 지우고 다시 쓰는 중
+            return
+        K.save_state(connect_close_s=min(3600, int(text)))
+        pop = self._connect_pop
+        if pop is not None and pop.winfo_exists():
+            self.connect_arm_close(pop)
 
     def toggle_connect(self):
         on = bool(self.connect_var.get())

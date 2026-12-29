@@ -45,6 +45,21 @@ class ConnectAlert(unittest.TestCase):
         press("전체 선택"); press("교무부"); press("저장")          # 모두 고른 뒤 교무부만 해제
         self.assertEqual(w.connect_saved()[1], [("연구부", "다")])
 
+    def test_popup_auto_close(self):
+        W, w = self.W, self.w
+        w.connect_popup(["가"]); w.root.update()
+        self.assertIsNone(w.connect_close_job)                                 # 0초(기본) = 계속 떠 있음
+        w.open_settings("auto"); w.root.update()
+        self.assertEqual(w.connect_close_var.get(), "0")
+        w.connect_close_var.set("1"); w.root.update()
+        self.assertEqual(W.K.load_state()["connect_close_s"], 1)
+        pop = w._connect_pop
+        import time
+        end = time.time() + 3
+        while pop.winfo_exists() and time.time() < end:
+            w.root.update(); time.sleep(0.05)
+        self.assertFalse(pop.winfo_exists())
+
     def test_reconnect_is_silent(self):
         W = self.W
         dark = {("g", str(i)): 9 for i in range(20)}
