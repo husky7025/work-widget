@@ -156,6 +156,8 @@ class SettingsMixin:
             check(c, "윈도우 시작할 때 자동 실행", self.auto_var, self.toggle_autostart)
             if is_daejeon():                      # DJE 메신저는 대전교육청용
                 check(c, "위젯을 켤 때 DJE 메신저 자동 로그인", self.dje_auto_var, self.toggle_dje_auto)
+            if is_daejeon() and hasattr(self, "build_connect_row"):
+                self.build_connect_row(row(f, "접속 알림"))
             c = row(f, "결재대기")
             check(c, "결재대기 알림", self.notify_var, self.toggle_notify, note="새로 오면 알려줘요")
             check(c, "결재대기 반짝임", self.glow_var, self.toggle_glow, state="disabled" if LITE else "normal",

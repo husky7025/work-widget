@@ -899,9 +899,10 @@ TileOrderMixin = load_part("tile_order.py", "TileOrderMixin")
 
 BackupMixin = load_part("backup_ui.py", "BackupMixin")
 TodayMixin = load_part("today_ui.py", "TodayMixin")
+ConnectMixin = load_part("connect_ui.py", "ConnectMixin")
 
 
-class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin):
+class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin, ConnectMixin):
     def __init__(self):
         st = K.load_state()
         self.root = tk.Tk()
@@ -2979,7 +2980,8 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         if x <= mx < x + self.root.winfo_width() and y <= my < y + self.root.winfo_height():
             return True
         for w in self.root.winfo_children():      # 신청 창·메뉴 고르기·결과 창 같은 작은 창이 떠 있으면 접지 않는다
-            if isinstance(w, tk.Toplevel) and w is not self.bubble and w is not self.tip and w.winfo_ismapped():
+            if isinstance(w, tk.Toplevel) and w is not self.bubble and w is not self.tip and w.winfo_ismapped() \
+                    and w is not getattr(self, "_connect_pop", None):
                 return True
         return False
 
@@ -3372,6 +3374,8 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         self.poll()
         if self.dje_auto and is_daejeon() and K.configured():
             self.root.after(1_000, lambda: self.dje_watch(time.time() + 600))  # 켠 지 1초 뒤부터 DJE 메신저를 지켜보다 뜨면 자동 로그인 (체크했을 때만)
+        if hasattr(self, "connect_loop"):
+            self.root.after(3_000, self.connect_loop)       # DJE 메신저 접속 알림 (⚙ 에서 켰을 때만)
         if not LITE:                                         # 가벼운 모드는 자동으로 읽지 않는다 (칸 오른쪽 클릭 · 화면을 열 때만)
             self.root.after(COUNTS_FIRST_MS, self.counts_loop)   # 켠 지 5분 뒤 1차 읽기 → 10분 뒤 2차 → 이후 30분마다 — 결재대기·기관접수 한 번에
         elif K.configured():
