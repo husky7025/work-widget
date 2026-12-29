@@ -74,3 +74,33 @@ class ThemeTests(TestCase):
         with self.assertRaises(ValueError):
             self.m.archive.check_data({"theme": "unknown"}, self.m.sub_job_ok)
 
+
+    def test_depth_follows_preview_and_keeps_hinge(self):
+        dlg = self.picker()
+        radios = [c for c in descendants(dlg) if c.winfo_class() == "Radiobutton"]
+        for radio in radios:
+            radio.invoke()
+            self.w.root.update()
+            tiles = [c for c in descendants(dlg) if c.winfo_class() == "Canvas"]
+            self.assertEqual(len(tiles), 12)
+            if radio["value"] == "classic":
+                self.assertFalse(any(c.find_withtag("relief") for c in tiles))
+                continue
+            self.assertTrue(all(len(c.find_withtag("relief")) == 1 for c in tiles))
+            self.assertIs(tiles[1].relief_layer, tiles[2].relief_layer)
+            self.assertIsNot(tiles[1].relief_layer, tiles[4].relief_layer)
+            self.assertTrue(tiles[1].relief_layer.transparency_get(self.m.TILE//2, self.m.px(47)))
+            self.assertFalse(tiles[1].relief_layer.transparency_get(self.m.px(7), self.m.px(24)))
+        press(dlg, "취소")
+
+    def test_frame_resizes(self):
+        for key in ("apple", "paper", "toss", "dark"):
+            c = self.m.tk.Canvas(self.w.root)
+            for h in (190, 370, 58):
+                c.delete("all")
+                self.m.themes.panel(c, 424, h, key, int, self.m.round_rect)
+                self.assertEqual(c.frame_image.height(), h)
+                self.assertTrue(c.frame_image.transparency_get(0, 0))
+                self.assertFalse(c.frame_image.transparency_get(211, h-2))
+                self.assertFalse(c.frame_image.transparency_get(211, h//2))
+            c.destroy()

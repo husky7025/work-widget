@@ -495,16 +495,13 @@ def draw_theme_preview(parent, key):
                 round_rect(c, px(13), px(41), TILE-px(13), px(54), px(8),
                            fill="#e4ebca" if i%2 == 0 else "#fce0c5", outline="")
             if HAVE_FLIP:
-                if key != "classic":
-                    themes.clock_trim(c, clock, key, px, TILE)
                 card = make_clock_card(c, clock, key)
                 card.flip(value)
                 c.preview_photo = card.photo
-                if key != "classic":
-                    themes.hinges(c, key, px, TILE, i == 0)
-            else:
-                c.create_text(TILE//2, px(26), text=value, font=F(13 if not i else 18, True),
-                              fill=t.accent if i == 4 else t.ink)
+            sheet.clock_face(c, clock, px, round_rect, HAVE_FLIP)
+            if not HAVE_FLIP:
+                c.create_text(TILE//2, px(26 if key == "classic" else 24), text=value, font=F(13 if not i else 18, True),
+                              fill=themes.digit_color(key, clock))
             c.create_text(TILE//2, px(47), text=label, font=F(7 if key == "classic" else 8, True),
                           fill=themes.label_color(key, clock))
             continue

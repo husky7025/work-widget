@@ -977,7 +977,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         self.root.geometry("%dx%d+%d+%d" % (SIZE_W, SIZE_H, x, y))
         self.bgc = tk.Canvas(self.root, width=SIZE_W, height=SIZE_H, bg=KEY, highlightthickness=0)
         self.bgc.place(x=0, y=0)
-        round_rect(self.bgc, 1, 1, SIZE_W - 2, SIZE_H - 2, px(16), fill=PANEL, outline=BORDER, width=1)
+        themes.panel(self.bgc, SIZE_W, SIZE_H, THEME, px, round_rect)
         tk.Misc.lower(self.bgc)
         self.busy = None
         self.dje_busy = False                 # DJE 메신저 로그인 중 (크롬을 안 쓰므로 self.busy 와 따로 센다)
@@ -1047,13 +1047,11 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
             wide = key == "md"                   # «11/21» 다섯 글자 — 카드를 넓히고 글자를 줄인다
             if HAVE_FLIP:
                 num = None
-                if CUSTOM:
-                    themes.clock_trim(c, key, THEME, px, TILE)
                 self.cards[key] = make_clock_card(c, key)
-                if CUSTOM:
-                    themes.hinges(c, THEME, px, TILE, wide)
-            else:
-                num = c.create_text(TILE // 2, px(26), text="--", fill=GREEN if key == "ss" else WHITE,
+            sheet.clock_face(c, key, px, round_rect, HAVE_FLIP)
+            if not HAVE_FLIP:
+                num = c.create_text(TILE // 2, px(24 if CUSTOM else 26), text="--",
+                                    fill=themes.digit_color(THEME, key),
                                     font=F(13 if wide else 18, True))
             if key in ("md", "dd", "mo") and hasattr(self, "open_today"):
                 c.bind("<Enter>", lambda e: self.show_tip(e.widget, "클릭해서 오늘 할 일 보기"), add="+")
@@ -1154,7 +1152,9 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         self.tile_vars = {k: tk.BooleanVar(value=k not in hid) for k in self.slot_tiles}
 
         self.status = tk.Label(self.root, text="", bg=PANEL, fg=panel_ink("#c82014"), font=F(8), anchor="w")
-        self.status.pack(fill="x", padx=PAD + px(2), pady=(px(6), 0))
+        if CUSTOM:
+            self.status.configure(bd=0, pady=0)
+        self.status.pack(fill="x", padx=PAD + px(2), pady=(px(2 if CUSTOM else 6), 0))
         self.tile_order_init(st)                  # 카드를 끌어 바꾼 자리 되살리기 (v0.19)
         self.build_memo(st)
         self.build_cal(st)
@@ -1399,7 +1399,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         self.root.geometry("%dx%d" % (SIZE_W, h) + ("" if y is None else "+%d+%d" % (self.root.winfo_x(), y)))
         self.bgc.configure(height=h)
         self.bgc.delete("all")
-        round_rect(self.bgc, 1, 1, SIZE_W - 2, h - 2, px(16), fill=PANEL, outline=BORDER, width=1)
+        themes.panel(self.bgc, SIZE_W, h, THEME, px, round_rect)
 
     # ── 펼침 단추 (나이스 ▾ · 에듀파인 ▾) — 아래로 한 줄 펼치고, 화면 아래가 모자라면 위로 펼친다 ──
     def toggle_sub(self, kind):
@@ -3456,7 +3456,7 @@ if failed:
                     except Exception:
                         pass
                     wide = key == "md"
-                    item = cv.create_text(TILE // 2, px(26), text=vals[key], fill=GREEN if key == "ss" else WHITE,
+                    item = cv.create_text(TILE // 2, px(24 if CUSTOM else 26), text=vals[key], fill=themes.digit_color(THEME, key),
                                           font=F(13 if wide else 18, True))
                     self.clock[key] = (cv, item)
             else:
