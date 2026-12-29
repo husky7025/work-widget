@@ -34,6 +34,12 @@ _ck.ReadProcessMemory.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_voi
 _ck.CloseHandle.argtypes = [wintypes.HANDLE]
 
 
+def connect_clean(text):
+    """메신저가 이름 뒤에 붙여 두는 꾸밈 코드(/add_emoticon…, //S_FONT_COLOR=…)와 «(3/7)» 인원수를 뗀다."""
+    text = re.sub(r"\s*/+(add_emoticon|S_[A-Z_]+=).*$", "", text, flags=re.S)
+    return re.sub(r"\s*[(\[]\s*\d+(\s*/\s*\d+)?\s*[)\]]\s*$", "", text).strip()
+
+
 def _cn_class(hwnd):
     buf = ctypes.create_unicode_buffer(256)
     _cu.GetClassNameW(hwnd, buf, 256)
@@ -109,9 +115,9 @@ def connect_read():
                 _ck.ReadProcessMemory(proc, tv[4], buf, 1024, None)
                 text = buf.raw.decode("utf-16-le", "ignore").split("\0")[0].strip()
             if depth == 0:
-                group = re.sub(r"\s*[(\[]\s*\d+(\s*/\s*\d+)?\s*[)\]]\s*$", "", text)    # «교무부 (3/7)» 의 인원수는 뗀다
+                group = connect_clean(text)
             elif text and not child:
-                out.append((group, re.split(r"[\s(]", text)[0], int(tv[6])))     # 뒤의 대화명은 바뀌므로 이름만
+                out.append((group, re.split(r"[\s(]", connect_clean(text) or text)[0], int(tv[6])))     # 뒤의 대화명은 바뀌므로 이름만
             if child:
                 stack.append((child, depth + 1))
         return out or None
@@ -160,7 +166,7 @@ class ConnectMixin:
 
     def connect_saved(self):
         st = K.load_state()
-        people = [tuple(p) for p in st.get("connect_people") or [] if isinstance(p, list) and len(p) == 2]
+        people = [(connect_clean(str(p[0])), p[1]) for p in st.get("connect_people") or [] if isinstance(p, list) and len(p) == 2]
         return bool(st.get("connect_alert", False)), people
 
     def connect_loop(self):
@@ -297,19 +303,40 @@ class ConnectMixin:
         body.bind("<Configure>", lambda e: cv.configure(scrollregion=cv.bbox("all")))
         top.bind("<MouseWheel>", lambda e: cv.yview_scroll(-1 if e.delta > 0 else 1, "units"))
 
+        shown, heads = {}, {}                        # 지금 보이는 분 {그룹: [열쇠]} · {그룹: 그룹 체크칸 값}
+
+        def sync():
+            for group, var in heads.items():
+                var.set(all(picked[k].get() for k in shown[group]))
+
+        def set_many(keys, on):
+            for k in keys:
+                picked[k].set(on)
+            sync()
+
+        def set_shown(on):
+            set_many([k for keys in shown.values() for k in keys], on)
+
         def fill(*_):
             for w in body.winfo_children():
                 w.destroy()
-            q, last = query.get().strip(), None
+            shown.clear()
+            heads.clear()
+            q = query.get().strip()
             for key in status:                      # 친구 목록 순서 그대로
                 group, name = key
-                if q and q not in name and q not in group:
-                    continue
-                if group != last:
-                    tk.Label(body, text=group, bg=PANEL, fg=GREEN, font=F(9, True)).pack(anchor="w", pady=(px(6), 0))
-                    last = group
-                tk.Checkbutton(body, text="%s   %s" % (name, marks.get(status[key], "● 접속 중")), variable=picked[key],
-                               bg=PANEL, activebackground=PANEL, fg=WHITE, font=F(9), selectcolor=TILE_BG, anchor="w").pack(anchor="w")
+                if not q or q in name or q in group:
+                    shown.setdefault(group, []).append(key)
+            for group, keys in shown.items():
+                var = heads[group] = tk.BooleanVar()
+                tk.Checkbutton(body, text="%s  (%d명)" % (group, len(keys)), variable=var,
+                               command=lambda k=keys, v=var: set_many(k, v.get()), bg=PANEL, activebackground=PANEL, fg=GREEN,
+                               font=F(9, True), selectcolor=TILE_BG, anchor="w").pack(anchor="w", pady=(px(6), 0))
+                for key in keys:
+                    tk.Checkbutton(body, text="%s   %s" % (key[1], marks.get(status[key], "● 접속 중")), variable=picked[key],
+                                   command=sync, bg=PANEL, activebackground=PANEL, fg=WHITE, font=F(9), selectcolor=TILE_BG,
+                                   anchor="w").pack(anchor="w", padx=(px(18), 0))
+            sync()
             cv.yview_moveto(0)
 
         def save():
@@ -324,6 +351,10 @@ class ConnectMixin:
 
         tk.Button(bottom, text="저장", font=F(9, True), command=save, relief="groove", padx=px(16), bg=GREEN, fg="#ffffff").pack(side="right")
         tk.Button(bottom, text="취소", font=F(9), command=top.destroy, relief="groove", padx=px(10), bg=TILE_BG, fg=WHITE).pack(side="right", padx=(0, px(8)))
+        tk.Button(bottom, text="전체 선택", font=F(9), command=lambda: set_shown(True), relief="groove", padx=px(8),
+                  bg=TILE_BG, fg=WHITE).pack(side="left")
+        tk.Button(bottom, text="전체 해제", font=F(9), command=lambda: set_shown(False), relief="groove", padx=px(8),
+                  bg=TILE_BG, fg=WHITE).pack(side="left", padx=(px(6), 0))
         query.trace_add("write", fill)
         fill()
         entry.focus_set()

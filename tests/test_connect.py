@@ -21,6 +21,30 @@ class ConnectAlert(unittest.TestCase):
         self.assertEqual(W.connect_arrivals(off, None, people), [])            # 메신저 꺼짐
         self.assertEqual(W.connect_arrivals(off, on, [("옛부서", "가")]), ["가"])   # 그룹을 옮긴 분
 
+    def test_codes_are_removed(self):
+        clean = self.W.connect_clean
+        self.assertEqual(clean("교무부 /add_emoticon26//S_FONT_COLOR=$00FF0000"), "교무부")
+        self.assertEqual(clean("연구부//S_FONT_COLOR=$00AA (3/7)"), "연구부")
+        self.assertEqual(clean("정보/과학부 (3/7)"), "정보/과학부")
+
+    def test_select_all_and_group(self):
+        W, w = self.W, self.w
+        W.connect_read = lambda: list(ROWS)
+        w.open_settings("auto"); w.root.update()
+        w.open_connect_picker(); w.root.update()
+        top = w._connect_picker
+
+        def widgets(p):
+            for c in p.winfo_children():
+                yield c
+                yield from widgets(c)
+
+        def press(text):
+            next(c for c in widgets(top) if c.winfo_class() in ("Button", "Checkbutton") and c.cget("text").startswith(text)).invoke()
+
+        press("전체 선택"); press("교무부"); press("저장")          # 모두 고른 뒤 교무부만 해제
+        self.assertEqual(w.connect_saved()[1], [("연구부", "다")])
+
     def test_reconnect_is_silent(self):
         W = self.W
         dark = {("g", str(i)): 9 for i in range(20)}
