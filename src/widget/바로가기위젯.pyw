@@ -840,7 +840,7 @@ class PackedCard(FlipCard):
         end = self.H * stride
         if len(data) != end + 2 * (a + b):
             raise ValueError("잘못된 시계 조각")
-        if CUSTOM:
+        if getattr(self, "table", None):
             data = themes.recolor(data, self.table)
         pieces = (data[:end], data[end:end+a], data[end+a:end+a+b],
                   data[end+a+b:end+2*a+b], data[-b:])
@@ -877,20 +877,28 @@ class PackedCard(FlipCard):
             self.set(text)
 
 
-def make_clock_card(c, key):
-    wide = key == "md"
+def count_font(value):
+    if not CUSTOM:
+        return {}
+    return {"font": fit_font(str(value), TILE-px(8), size=21, smallest=8)}
+
+
+def make_clock_card(c, key, theme=THEME):
+    wide, second = key == "md", key == "ss"
+    style = themes.THEMES[theme]
     renderer = PackedCard if _CLOCK else FlipCard
-    card = renderer(c, TILE // 2, px(24), "#eef6f2" if key == "ss" else TILE_BG,
-                    GREEN if key == "ss" else WHITE,
-                    top="#e3f0ea" if key == "ss" else None, bottom="#d4e9e2" if key == "ss" else None,
-                    line="#a9cdbf" if key == "ss" else None,
+    card = renderer(c, TILE // 2, px(24), style.hover if second else style.tile,
+                    style.accent if second else style.ink,
+                    top="#e3f0ea" if second else None, bottom="#d4e9e2" if second else None,
+                    line="#a9cdbf" if second else None,
                     w=px(54) if wide else None, font_px=15 if wide else 21)
-    if CUSTOM:
-        second = key == "ss"
-        card.bg = SECOND_BG if second else TILE_BG
-        card.color = ("#ffffff" if THEME == "toss" else GREEN) if second else (GREEN if DARK else WHITE)
-        card.top = STYLE.seconds if second else STYLE.clock
-        card.bottom = themes.mix(card.top, "#000000", .09 if DARK else .045)
+    if theme != "classic":
+        if theme == "dark":
+            card.color = style.accent
+        elif second and theme == "toss":
+            card.color = "#ffffff"
+        card.top = style.seconds if second else style.clock
+        card.bottom = themes.mix(card.top, "#000000", .09 if theme == "dark" else .045)
         card.line = themes.mix(card.top, card.color, .24)
         if _CLOCK:
             card.table = themes.clock_table(card.color, card.top, card.bottom, card.line, card.bg, second)
@@ -987,15 +995,15 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         bar = tk.Frame(self.root, bg=PANEL)
         bar.pack(fill="x", padx=PAD - px(4), pady=(px(8), 0))
         self.title_lb = tk.Label(bar, text="업무위젯  ✿" if THEME == "paper" else "업무위젯", bg=PANEL, fg=WHITE if CUSTOM else "#6b6b6b", font=F(9, True))
+        sheet = themes.CardSheet(tk, bar, HERE0, THEME, TILE)
+        sheet.title(self.title_lb)
         self.title_lb.pack(side="left", padx=(px(10), 0))
-        if THEME == "paper":
-            tape = tk.Canvas(bar, bg=PANEL, width=px(70), height=px(14), highlightthickness=0)
+        if THEME == "paper" and sheet.sheet:
+            tape = tk.Label(bar, bg=PANEL, bd=0, padx=0, pady=0)
+            tape.pattern = sheet.part(8, 100, 15)
+            tape.configure(image=tape.pattern)
             tape.place(relx=.5, rely=.5, anchor="center")
             self.bind_drag(tape)
-            for offset, color in ((1, "#acc69d"), (37, "#f3b58e")):
-                tape.create_rectangle(px(offset), px(2), px(offset+31), px(12), fill=color, outline="")
-                for i in range(offset+3, offset+31, 6):
-                    tape.create_line(px(i), px(2), px(i-3), px(12), fill="#fff2df")
         self.tip = None                       # 제목에 마우스를 올리면 만든 사람이 작게 뜬다
         self.title_lb.bind("<Enter>", lambda e: self.show_tip(), add="+")
         self.title_lb.bind("<Leave>", lambda e: self.hide_tip(), add="+")
@@ -1028,16 +1036,22 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         for i, key in enumerate(CLOCK_KEYS):
             c = self.make_tile(self.clock_row, 0, i)
             label = CLOCK_LABEL[key]
+            if CUSTOM and key != "ss":
+                sheet.tile(c)
             if THEME == "paper":
                 round_rect(c, px(13), px(41), TILE-px(13), px(54), px(8),
                            fill="#e4ebca" if i%2 == 0 else "#fce0c5", outline="")
-            c.create_text(TILE // 2, px(47), text=label, fill=GREEN, font=F(7, True))
+            c.create_text(TILE // 2, px(47), text=label, fill=themes.label_color(THEME, key), font=F(8 if CUSTOM else 7, True))
             if key == "ss":
                 c.itemconfigure("edge", fill=SECOND_BG, outline=SECOND_EDGE)
             wide = key == "md"                   # «11/21» 다섯 글자 — 카드를 넓히고 글자를 줄인다
             if HAVE_FLIP:
                 num = None
+                if CUSTOM:
+                    themes.clock_trim(c, key, THEME, px, TILE)
                 self.cards[key] = make_clock_card(c, key)
+                if CUSTOM:
+                    themes.hinges(c, THEME, px, TILE, wide)
             else:
                 num = c.create_text(TILE // 2, px(26), text="--", fill=GREEN if key == "ss" else WHITE,
                                     font=F(13 if wide else 18, True))
@@ -1082,26 +1096,28 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
             c = self.make_tile(grid, 2, i, hand=True)
             self.slot_tiles[kind] = c
             acc, badge, tint = ACCENT[kind]
-            if not CUSTOM or not themes.icon(tk, c, HERE0, THEME, kind, TILE // 2, px(21), px(28)):
+            if not sheet.tile(c, kind):
                 c.create_oval(TILE // 2 - px(14), px(7), TILE // 2 + px(14), px(35), fill=badge, outline="")
                 c.create_text(TILE // 2, px(21), text=icon, fill=acc, font=("Segoe UI Emoji", FS(14)))
-            if THEME == "paper":
-                round_rect(c, px(5), px(39), TILE-px(5), px(54), px(8),
-                           fill="#e4ebca" if i%2 == 0 else "#fce0c5", outline="")
-            c.create_text(TILE // 2, px(46), text=label, fill=WHITE, font=lab_font, anchor="center")
+                c.create_text(TILE // 2, px(46), text=label, fill=WHITE, font=lab_font, anchor="center")
+            elif CUSTOM:
+                # The live outline stays above the artwork for hover and drag feedback.
+                c.itemconfigure("edge", fill="", outline="")
+                c.tag_raise("edge")
             if kind in SUBMENUS:                  # 펼침 단추 표시: 오른쪽 위 작은 화살표 (펼치면 위로 뒤집힌다)
-                c.create_polygon(self.chev_pts(False), fill=acc, outline="", tags="chev")
+                c.create_polygon(self.chev_pts(False), fill=themes.arrow(THEME, acc), outline="", tags="chev")
                 c.bind("<Button-1>", lambda e, k=kind: self.toggle_sub(k))
                 self.sub_tiles[kind] = c
             else:
                 c.bind("<Button-1>", lambda e, k=kind: self.click(k))
-            c.bind("<Enter>", lambda e, w=c, a=acc, tt=tint: w.itemconfigure("edge", outline=a, fill=tt))
-            c.bind("<Leave>", lambda e, w=c, k=kind: self.sub_open != k and w.itemconfigure("edge", outline=EDGE, fill=TILE_BG))
+            c.bind("<Enter>", lambda e, w=c, a=acc, tt=tint: themes.button_edge(w, a, tt))
+            c.bind("<Leave>", lambda e, w=c, k=kind: self.sub_open != k and themes.button_edge(w, EDGE, TILE_BG, False))
         sc = self.make_tile(grid, 2, 5 if MINE_ON else 4, hand=True)
         self.sanctn_cv = sc
+        themes.count_surface(sc, sheet, px, TILE, round_rect)
         self.slot_tiles["sanctn"] = sc
-        self.sanctn_num = sc.create_text(TILE // 2, px(17), text="--", fill="#a8a49b", font=F(17, True))
-        self.sanctn_lab = sc.create_text(TILE // 2, px(44), text="에듀파인\n결재대기", fill=WHITE, font=F(8, True), justify="center")
+        self.sanctn_num = sc.create_text(TILE // 2, px(21 if CUSTOM else 17), text="--", fill=GREEN if CUSTOM else "#a8a49b", font=F(21 if CUSTOM else 17, True))
+        self.sanctn_lab = sc.create_text(TILE // 2, px(47 if CUSTOM else 44), text="결재대기" if CUSTOM else "에듀파인\n결재대기", fill=WHITE, font=F(8, True), justify="center")
         sc.bind("<Button-1>", lambda e: self.click("sanctn"))                 # 눌러서 결재대기함 열기
         sc.bind("<Button-3>", lambda e: ((self.refresh_counts_now() if LITE else self.refresh_sanctn(manual=True)), "break")[1])   # 오른쪽 클릭 = 숫자만 새로고침 (가벼운 모드: 기관접수도 같이)
         self.sanctn_look = (TILE_BG, EDGE, 1, False)           # (바탕, 테두리, 테두리 굵기, 알림 중?) — 결재대기가 있으면 눈에 띄게 바뀐다
@@ -1114,14 +1130,15 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         # 기관접수대기 칸 — 숫자는 30분마다 읽고(check_jeopsu.py), 누르면 그 화면을 연다(open_jeopsu.py)
         jc = self.make_tile(grid, *((0, 5) if MINE_ON else (2, 5)), hand=True)
         self.jeopsu_cv = jc
+        themes.count_surface(jc, sheet, px, TILE, round_rect)
         self.slot_tiles["jeopsu"] = jc
-        self.jeopsu_num = jc.create_text(TILE // 2, px(17), text="--", fill="#a8a49b", font=F(17, True))
-        self.jeopsu_lab = jc.create_text(TILE // 2, px(44), text="교데통\n기관접수", fill=WHITE, font=F(8, True), justify="center")
+        self.jeopsu_num = jc.create_text(TILE // 2, px(21 if CUSTOM else 17), text="--", fill=GREEN if CUSTOM else "#a8a49b", font=F(21 if CUSTOM else 17, True))
+        self.jeopsu_lab = jc.create_text(TILE // 2, px(47 if CUSTOM else 44), text="기관접수" if CUSTOM else "교데통\n기관접수", fill=WHITE, font=F(8, True), justify="center")
         self.jeopsu_wait, self.jeopsu_mine, self.jeopsu_due = None, 0, None      # 기관접수대기 건수 · 내 접수(내담당) 건수 · 내담당 중 가장 이른 종료일시
         jc.bind("<Button-1>", lambda e: self.click("jeopsu"))
         jc.bind("<Button-3>", lambda e: (self.refresh_counts_now(), "break")[1])   # 오른쪽 클릭 = 결재대기·기관접수 숫자 새로고침
-        jc.bind("<Enter>", lambda e: jc.itemconfigure("edge", outline=GREEN if CUSTOM else "#2b5148", fill=STYLE.hover))
-        jc.bind("<Leave>", lambda e: jc.itemconfigure("edge", outline=EDGE, fill=TILE_BG))
+        jc.bind("<Enter>", lambda e: themes.button_edge(jc, GREEN if CUSTOM else "#2b5148", STYLE.hover))
+        jc.bind("<Leave>", lambda e: themes.button_edge(jc, EDGE, TILE_BG, False))
         self.jeopsu_busy = False
         self.count_times = {}
         self.count_errors = {}
@@ -1433,7 +1450,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
             c.bind("<Leave>", lambda e, w=c, t=tint, b=badge: w.itemconfigure("edge", outline=b, fill=t))
         self.sub_frame = f
         self.sub_open = kind
-        self.sub_tiles[kind].itemconfigure("edge", outline=ACCENT[kind][0], fill=ACCENT[kind][2])
+        themes.button_edge(self.sub_tiles[kind], ACCENT[kind][0], ACCENT[kind][2])
         self.sub_tiles[kind].coords("chev", *self.chev_pts(True))
         self.set_height(self.base_h + self.sub_extra, y - self.sub_extra if self.sub_up else None)
         self.sub_idle = 0
@@ -1462,7 +1479,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         if getattr(self, "sub_watch_id", None):            # 펼칠 때마다 감시가 하나씩 쌓이지 않게 앞의 것을 끈다
             self.root.after_cancel(self.sub_watch_id)
             self.sub_watch_id = None
-        self.sub_tiles[kind].itemconfigure("edge", outline=EDGE, fill=TILE_BG)
+        themes.button_edge(self.sub_tiles[kind], EDGE, TILE_BG, False)
         self.sub_tiles[kind].coords("chev", *self.chev_pts(False))
         if self.sub_frame is not None:
             self.sub_frame.destroy()
@@ -2042,7 +2059,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
     def make_tile(self, parent, r, c, hand=False):
         cv = tk.Canvas(parent, width=TILE, height=TILE, bg=PANEL, highlightthickness=0, cursor="hand2" if hand else "")
         cv.grid(row=r, column=c, padx=GAP // 2, pady=GAP // 2)
-        radius = px({"toss": 8, "apple": 16, "dark": 10}.get(THEME, 12))
+        radius = px({"toss": 12, "apple": 20, "dark": 14}.get(THEME, 12))
         if THEME in ("apple", "paper"):
             round_rect(cv, px(2), px(4), TILE - px(2), TILE, radius, fill=EDGE, outline="")
         round_rect(cv, px(2), px(2), TILE - px(2), TILE - px(2), radius, fill=TILE_BG, outline=EDGE, width=1, tags="edge")
@@ -2302,8 +2319,10 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
             color = "#c82014" if urgent else ("#b7791f" if wait else GREEN)
             if DARK:
                 color = "#ffaaa2" if urgent else ("#ffdb80" if wait else GREEN)
-            self.sanctn_cv.itemconfigure(self.sanctn_num, text=str(wait), fill=color)
-            self.sanctn_cv.itemconfigure(self.sanctn_lab, text="에듀파인\n" + ("긴급 %d" % urgent if urgent else "결재대기"))
+            if CUSTOM and not urgent:
+                color = GREEN
+            self.sanctn_cv.itemconfigure(self.sanctn_num, text=str(wait), fill=color, **count_font(wait))
+            self.sanctn_cv.itemconfigure(self.sanctn_lab, text=("" if CUSTOM else "에듀파인\n") + ("긴급 %d" % urgent if urgent else "결재대기"))
             # 결재대기가 있으면 칸 바탕·테두리에 색을 넣는다 (긴급 = 붉은 음영, 일반 = 노란 음영)
             if urgent:
                 self.sanctn_look = ("#512933" if DARK else "#fde3df", "#ff8479" if DARK else "#c82014", 2, True)
@@ -2323,7 +2342,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
             self.sanctn_badge = None
             self.paint_bubble()
             self.sanctn_cv.itemconfigure(self.sanctn_num, text="--", fill="#a8a49b")
-            self.sanctn_cv.itemconfigure(self.sanctn_lab, text="에듀파인\n결재대기")
+            self.sanctn_cv.itemconfigure(self.sanctn_lab, text="결재대기" if CUSTOM else "에듀파인\n결재대기")
             if manual:
                 self.say("⚠️ " + reason, "#c82014")
 
@@ -2346,8 +2365,11 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
                 fill, outline, width = (self.GLOW[fill][1], outline, 3) if alert else (STYLE.hover, GREEN, 1)
             else:
                 fill, outline, width = (("#fbd2cc" if fill == "#fde3df" else "#ffe69a"), outline, 3) if alert else (STYLE.hover, GREEN, 1)
+        if CUSTOM and hasattr(self.sanctn_cv, "card_surface"):
+            fill = ""
+            outline = GREEN if self.sanctn_hover else outline if alert and self.sanctn_look[0] in ("#fde3df", "#512933") else ""
         self.sanctn_cv.itemconfigure("edge", fill=fill, outline=outline, width=width)
-        glowing = alert and self.glow_on and not LITE and fill in self.GLOW
+        glowing = alert and self.glow_on and not LITE and self.sanctn_look[0] in self.GLOW
         if glowing and self.glow_id is None:
             self.glow_t0 = time.monotonic()
             self.glow_id = self.root.after(self.GLOW_TICK, self.glow_tick)
@@ -2370,7 +2392,11 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
             self.glow_id = self.root.after(1000, self.glow_tick)
             return
         k = (1 - math.cos(2 * math.pi * (time.monotonic() - self.glow_t0) / self.GLOW_PERIOD)) / 2
-        self.sanctn_cv.itemconfigure("edge", fill=self._mix(g[0], g[1], k), outline=self._mix(g[2], g[3], k), width=width)
+        if CUSTOM and hasattr(self.sanctn_cv, "card_surface"):
+            color = g[3] if fill in ("#fde3df", "#512933") else GREEN
+            self.sanctn_cv.itemconfigure("edge", outline=self._mix(EDGE, color, k), width=width)
+        else:
+            self.sanctn_cv.itemconfigure("edge", fill=self._mix(g[0], g[1], k), outline=self._mix(g[2], g[3], k), width=width)
         self.glow_id = self.root.after(self.GLOW_TICK, self.glow_tick)
 
     def toggle_glow(self):
@@ -2716,11 +2742,11 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         if self.jeopsu_wait is None:
             return
         if self.jeopsu_mine > 0:
-            self.jeopsu_cv.itemconfigure(self.jeopsu_lab, text="교데통\n내접수")
-            self.jeopsu_cv.itemconfigure(self.jeopsu_num, text=str(self.jeopsu_mine), fill=self.due_color(self.jeopsu_due))
+            self.jeopsu_cv.itemconfigure(self.jeopsu_lab, text="내접수" if CUSTOM else "교데통\n내접수")
+            self.jeopsu_cv.itemconfigure(self.jeopsu_num, text=str(self.jeopsu_mine), **count_font(self.jeopsu_mine), fill=self.due_color(self.jeopsu_due))
         else:
-            self.jeopsu_cv.itemconfigure(self.jeopsu_lab, text="교데통\n기관접수")
-            self.jeopsu_cv.itemconfigure(self.jeopsu_num, text=str(self.jeopsu_wait), fill="#2b5148" if self.jeopsu_wait and not CUSTOM else GREEN)
+            self.jeopsu_cv.itemconfigure(self.jeopsu_lab, text="기관접수" if CUSTOM else "교데통\n기관접수")
+            self.jeopsu_cv.itemconfigure(self.jeopsu_num, text=str(self.jeopsu_wait), **count_font(self.jeopsu_wait), fill="#2b5148" if self.jeopsu_wait and not CUSTOM else GREEN)
 
     def show_jeopsu(self, res, reason, from_check):
         if from_check or res is not None:
@@ -2745,7 +2771,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
             self.jeopsu_why = None
         elif from_check:
             self.jeopsu_wait, self.jeopsu_mine, self.jeopsu_due = None, 0, None
-            self.jeopsu_cv.itemconfigure(self.jeopsu_lab, text="교데통\n기관접수")
+            self.jeopsu_cv.itemconfigure(self.jeopsu_lab, text="기관접수" if CUSTOM else "교데통\n기관접수")
             self.jeopsu_cv.itemconfigure(self.jeopsu_num, text="--", fill="#a8a49b")
             if reason != getattr(self, "jeopsu_why", None):      # 같은 까닭은 한 번만 남긴다 (30분마다 쌓여 기록 300줄을 덮지 않게)
                 K.log_line("업무위젯 기관접수대기 못 읽음: " + reason)

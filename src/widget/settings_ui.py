@@ -465,11 +465,18 @@ class SettingsMixin:
 def draw_theme_preview(parent, key):
     """예시 데이터만 표시하며 실제 위젯이나 저장 상태는 건드리지 않는다."""
     t = themes.THEMES[key]
+    sheet = themes.CardSheet(tk, parent, HERE0, key, TILE)
     parent.configure(bg=t.panel)
     head = tk.Frame(parent, bg=t.panel)
     head.grid(row=0, column=0, columnspan=6, sticky="ew", padx=px(10), pady=px(6))
-    tk.Label(head, text="업무위젯  ✿" if key == "paper" else "업무위젯", bg=t.panel,
-             fg=t.ink, font=F(9, True)).pack(side="left")
+    title = tk.Label(head, text="업무위젯", bg=t.panel, fg=t.ink, font=F(9, True))
+    sheet.title(title)
+    title.pack(side="left")
+    if key == "paper" and sheet.sheet:
+        tape = tk.Label(head, bg=t.panel, bd=0)
+        tape.pattern = sheet.part(8, 100, 15)
+        tape.configure(image=tape.pattern)
+        tape.place(relx=.5, rely=.5, anchor="center")
     tk.Label(head, text="⚙    –    ✕", bg=t.panel, fg=t.muted, font=F(10)).pack(side="right")
     values = ("11/21", "토", "20", "49", "55", "1", "🏫", "🗂", "📁", "💬", "⭐", "3")
     labels = ("날짜", "요일", "시", "분", "초", "기관접수", "업무포털", "나이스", "에듀파인", "DJE Talk", "업무전용", "결재대기")
@@ -478,18 +485,37 @@ def draw_theme_preview(parent, key):
         c.grid(row=i//6+1, column=i%6, padx=px(3), pady=px(3))
         round_rect(c, px(2), px(2), TILE-px(2), TILE-px(2), px(12),
                    fill=t.hover if i == 4 else t.tile, outline=t.edge)
+        if i in (5,11):
+            themes.count_surface(c, sheet, px, TILE, round_rect)
         if i < 5:
-            round_rect(c, px(5), px(7), TILE-px(5), px(38), px(7),
-                       fill=t.seconds if i == 4 else t.clock, outline="")
-            c.create_line(px(5), px(23), TILE-px(5), px(23), fill=t.edge)
+            if i != 4:
+                sheet.tile(c)
+            clock = ("md", "wk", "hh", "mi", "ss")[i]
+            if key == "paper":
+                round_rect(c, px(13), px(41), TILE-px(13), px(54), px(8),
+                           fill="#e4ebca" if i%2 == 0 else "#fce0c5", outline="")
+            if HAVE_FLIP:
+                if key != "classic":
+                    themes.clock_trim(c, clock, key, px, TILE)
+                card = make_clock_card(c, clock, key)
+                card.flip(value)
+                c.preview_photo = card.photo
+                if key != "classic":
+                    themes.hinges(c, key, px, TILE, i == 0)
+            else:
+                c.create_text(TILE//2, px(26), text=value, font=F(13 if not i else 18, True),
+                              fill=t.accent if i == 4 else t.ink)
+            c.create_text(TILE//2, px(47), text=label, font=F(7 if key == "classic" else 8, True),
+                          fill=themes.label_color(key, clock))
+            continue
         if 6 <= i <= 10:
-            if key == "classic" or not themes.icon(tk, c, HERE0, key, themes.ICON_KEYS[i-6], TILE//2, px(21), px(28)):
+            if not sheet.tile(c, themes.ICON_KEYS[i-6]):
                 c.create_text(TILE//2, px(21), text=value, fill=t.accent, font=("Segoe UI Emoji", FS(14)))
             if i in (7,8,10):
-                c.create_polygon(Widget.chev_pts(False), fill=t.icons[i-6])
+                c.create_polygon(Widget.chev_pts(False), fill=themes.arrow(key, t.icons[i-6]))
+            if hasattr(c, "theme_icon"):
+                continue
         else:
-            ink = t.accent if i in (4,5,11) or key == "dark" else t.ink
-            c.create_text(TILE//2, px(22), text=value, font=F(12 if not i else 16, True),
-                          fill="#ffffff" if key == "toss" and i == 4 else ink)
-        c.create_text(TILE//2, px(47), text=label, font=fit_font(label, TILE-px(8)),
-                      fill=t.accent if i < 5 else t.ink)
+            c.create_text(TILE//2, px(21), text=value, font=F(17 if key == "classic" else 21, True),
+                          fill=t.accent)
+        c.create_text(TILE//2, px(47), text=label, font=fit_font(label, TILE-px(8)), fill=t.ink)

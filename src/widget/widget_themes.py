@@ -19,17 +19,17 @@ class Theme(NamedTuple):
 THEMES = {
     "classic": Theme("기본", "#f2f0eb", "#ffffff", "#e4e0d8", "#00754A", "#212121",
                      "#5c5c5c", "#eef6f2", "#faf8f4", "#e3f0ea", ("#00754A",)*4 + ("#946815",)),
-    "apple": Theme("애플", "#e3eaf5", "#fafcff", "#c7d3e4", "#007c5a", "#1c293f",
+    "apple": Theme("애플", "#e6edf8", "#fafcff", "#c7d3e4", "#007c5a", "#1c293f",
                    "#495a73", "#dcf6ef", "#edf1f7", "#c8f7e4",
                    ("#1685e8", "#21ae62", "#eb9109", "#9664dc", "#f5b218")),
-    "toss": Theme("토스", "#e1edff", "#ffffff", "#ffffff", "#1559ec", "#121926",
+    "toss": Theme("토스", "#e1edff", "#ffffff", "#ffffff", "#1559ec", "#0b0b0e",
                   "#415574", "#e7f1ff", "#f0f3f8", "#1559ec",
                   ("#1559ec", "#00ad7c", "#ff9300", "#8050ef", "#ffbc08")),
-    "paper": Theme("감성 문구점", "#f7e9d6", "#fff9ef", "#c29a77", "#426634", "#553425",
+    "paper": Theme("감성 문구점", "#fff4e4", "#fff9ef", "#c29a77", "#426634", "#553425",
                    "#805940", "#fbe2c8", "#fff3dc", "#e1edcb",
                    ("#80b6db", "#9cc77d", "#ffbc65", "#cea8e4", "#ffce54")),
-    "dark": Theme("다크 프리미엄", "#101e2c", "#1c3041", "#416071", "#69f8d4", "#f1f7ff",
-                  "#b6ccdf", "#26485a", "#253f52", "#105750",
+    "dark": Theme("다크 프리미엄", "#10212d", "#152530", "#577789", "#69f8d4", "#f1f7ff",
+                  "#b6ccdf", "#26485a", "#223b49", "#096556",
                   ("#59cfff", "#79f698", "#ffb663", "#d59cff", "#ffe070")),
 }
 ICON_KEYS = ("portal", "neis", "edu", "dje", "mine")
@@ -87,19 +87,106 @@ def recolor(data, table):
     return bytes(rgb)
 
 
-def icon(tk, canvas, folder, key, kind, x, y, size):
-    if kind not in ICON_KEYS:
-        kind = "edu"
-    # 가능한 한 실제 출력 크기에 가까운 래스터를 사용한다.
-    scale = min((20, 24, 28, 32, 36, 42, 48, 56), key=lambda n: abs(n-size))
-    try:
-        sheet = tk.PhotoImage(master=canvas, data=(folder / ("icons-%s.png" % key)).read_bytes(), format="png")
-        image = tk.PhotoImage(master=canvas, width=scale, height=scale)
-        sx = ICON_KEYS.index(kind)*56
-        sy = sum(n for n in (20, 24, 28, 32, 36, 42, 48, 56) if n < scale)
-        image.tk.call(image, "copy", sheet, "-from", sx, sy, sx+scale, sy+scale)
-        canvas.theme_icon = image
-        canvas.create_image(x, y, image=image)
-        return True
-    except (OSError, tk.TclError):
-        return False
+class CardSheet:
+    """Only the active tiles survive after a window has been built."""
+    sizes = (42, 51, 60, 72, 75, 90, 120)
+    widths = {"apple": 53, "paper": 87, "toss": 60, "dark": 54}
+
+    def __init__(self, tk, parent, folder, key, size):
+        self.tk, self.size, self.key = tk, size, key
+        self.parts = {}
+        self.sheet = None
+        if key == "classic":
+            return
+        self.scale = min(self.sizes, key=lambda n: abs(n-size))
+        self.y = sum(n for n in self.sizes if n < self.scale)
+        try:
+            data = (folder / ("icons-%s.png" % key)).read_bytes()
+            self.sheet = tk.PhotoImage(master=parent, data=data, format="png")
+            if self.sheet.width() != 1440 or self.sheet.height() != sum(self.sizes):
+                self.sheet = None
+        except (OSError, tk.TclError):
+            pass
+
+    def part(self, col, width=60, height=60):
+        if self.sheet is None:
+            return None
+        if col in self.parts:
+            return self.parts[col]
+        n = self.scale
+        x, y = n*col, self.y
+        sw, sh = round(n*width/60), round(n*height/60)
+        dw, dh = round(self.size*width/60), round(self.size*height/60)
+        image = self.tk.PhotoImage(master=self.sheet, width=dw, height=dh)
+        if self.size == n:
+            image.tk.call(image, "copy", self.sheet, "-from", x, y, x+sw, y+sh)
+        else:
+            # Non-standard DPI, including mixed Windows/widget scaling.
+            tmp = self.tk.PhotoImage(master=self.sheet, width=dw, height=sh)
+            for i in range(dw):
+                sx = x + int((i+.5)*sw/dw)
+                tmp.tk.call(tmp, "copy", self.sheet, "-from", sx, y, sx+1, y+sh, "-to", i, 0)
+            for i in range(dh):
+                sy = int((i+.5)*sh/dh)
+                image.tk.call(image, "copy", tmp, "-from", 0, sy, dw, sy+1, "-to", 0, i)
+        self.parts[col] = image
+        return image
+
+    def tile(self, canvas, kind=None):
+        is_button = kind in ICON_KEYS
+        part = self.part(ICON_KEYS.index(kind) if is_button else 5)
+        if part is None:
+            return False
+        canvas.card_surface = part
+        canvas.create_image(0, 0, image=part, anchor="nw")
+        if is_button:
+            canvas.theme_icon = part
+        return is_button
+
+    def title(self, label):
+        if self.sheet is not None:
+            label.heading = self.part(6, self.widths[self.key], 19)
+            label.configure(text="", image=label.heading, bd=0, padx=0, pady=0)
+
+
+def arrow(key, default):
+    return {"apple": "#006347", "paper": "#42532c", "toss": "#1559ec"}.get(key, default)
+
+
+def label_color(key, clock):
+    t = THEMES[key]
+    return t.accent if key in ("classic", "apple") or key == "toss" and clock == "ss" else t.ink
+
+
+def button_edge(canvas, color, fill, on=True):
+    if hasattr(canvas, "card_surface"):
+        canvas.itemconfigure("edge", outline=color if on else "", fill="", width=2 if on else 1)
+    else:
+        canvas.itemconfigure("edge", outline=color, fill=fill)
+
+
+def count_surface(canvas, sheet, px, size, rect):
+    sheet.tile(canvas)
+    if hasattr(canvas, "card_surface"):
+        canvas.itemconfigure("edge", fill="", outline="")
+        canvas.tag_raise("edge")
+    if sheet.key == "paper":
+        rect(canvas, px(5), px(40), size-px(5), px(55), px(9), fill="#ffdfbc", outline="")
+
+
+def clock_trim(canvas, clock, key, px, size):
+    if key == "toss":
+        return
+    t = THEMES[key]
+    border = t.accent if clock == "ss" and key == "dark" else t.edge
+    left = size//2 - px(21 if clock == "md" else 17)
+    canvas.create_line(left, px(40), size-left, px(40), fill=border)
+
+
+def hinges(canvas, key, px, size, wide):
+    left = size//2 - px(27 if wide else 23)
+    line = {"paper": "#855934", "apple": "#a5a5ad", "toss": "#c2c9d1", "dark": "#577789"}[key]
+    for x in (left, size-left):
+        canvas.create_line(x, px(22), x, px(26), fill=line, width=max(2,px(2)))
+        if key != "toss":
+            canvas.create_line(x, px(22), x, px(24), fill="#fff4dc" if key == "paper" else "#e5edf5")
