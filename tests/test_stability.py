@@ -37,6 +37,16 @@ class Stability(unittest.TestCase):
         self.assertEqual(self.strip.notify.call_count, 2)
         self.assertTrue(self.w.prepare_exit())
 
+    def test_failed_restart_keeps_window_and_explains_manual_start(self):
+        w = self.w
+        with patch.object(self.W.subprocess, "Popen", side_effect=OSError) as launch, \
+                patch.object(w, "upd_popup") as popup, patch.object(w, "finish_exit") as finish:
+            w.relaunch_after_update()
+            self.assertEqual(launch.call_count, 2)
+            compile(launch.call_args.args[0][2], "<restart>", "exec")
+            finish.assert_not_called()
+            self.assertIn("바로가기", popup.call_args.args[1])
+
     def test_long_update_keeps_jobs_and_exit_locked(self):
         w = self.w
         with patch.object(w, "upd_popup"), patch.object(w.root, "after") as after, patch.object(self.W.threading, "Thread") as thread:

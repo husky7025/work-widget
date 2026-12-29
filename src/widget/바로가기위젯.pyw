@@ -2746,7 +2746,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
             if success:
                 self.close_upd_popup()
                 self.say("업데이트 완료 · 다시 시작합니다", "#00754A")
-                self.relaunch()
+                self.relaunch_after_update()
             else:
                 self.say("업데이트를 완료하지 못했어요")
                 self.upd_popup("⚠ 업데이트 실패", "문제 해결용 기록을 확인해 주세요", "#c82014", 6000)
@@ -2762,12 +2762,20 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
                 self.root.after(0, finish, True)
         threading.Thread(target=work, daemon=True).start()
 
+    def relaunch_after_update(self):
+        try:
+            self.relaunch()
+        except OSError as exc:
+            K.log_line("업무위젯 재시작 실패 " + type(exc).__name__)
+            self.say("업데이트 적용 완료 · 위젯을 다시 켜 주세요")
+            self.upd_popup("자동 재시작 실패", "위젯을 종료한 뒤 바로가기로 다시 켜 주세요", "#b7791f")
+
     def retry_relaunch(self):
         # 저장 재시도는 메모 줄에서 처리한다. 편집 중이거나 다른 작업 중이면 기다린다.
         if self.memo_strip.dirty or self.busy or self.dje_busy or self.jeopsu_busy or self.sanctn_busy or self.upd_busy:
             self.root.after(5000, self.retry_relaunch)
             return
-        self.relaunch()
+        self.relaunch_after_update()
 
     def relaunch(self):
         """저장한 뒤에만 새 프로세스를 예약한다."""
@@ -2776,8 +2784,19 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
                 self.root.after(11000, self.retry_relaunch)
             return
         pyw = str(K.PY.with_name("pythonw.exe"))
-        code = ("import time,subprocess,sys;time.sleep(3);"
-                "subprocess.Popen([sys.argv[1],sys.argv[2]],cwd=sys.argv[3],creationflags=0x08000000|0x00000200)")
+        # 위젯이 닫힌 뒤의 실패는 예약한 프로세스에서 직접 알린다.
+        code = """import ctypes, subprocess, sys, time
+time.sleep(3)
+try:
+    child = subprocess.Popen([sys.argv[1], sys.argv[2]], cwd=sys.argv[3], creationflags=0x08000000|0x00000200)
+    failed = child.wait(timeout=5) != 0
+except subprocess.TimeoutExpired:
+    failed = False
+except OSError:
+    failed = True
+if failed:
+    ctypes.windll.user32.MessageBoxW(None, "자동 재시작에 실패했습니다. 업무위젯 바로가기로 다시 켜 주세요.", "업무위젯", 0x10030)
+"""
         args = [pyw, "-c", code, pyw, str(HERE0 / "바로가기위젯.pyw"), str(HERE0)]
         base = 0x08000000 | 0x00000200          # 창 없음 · 새 프로세스 그룹
         try:

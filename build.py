@@ -147,7 +147,10 @@ def save_state(**kw):
     BASE.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
 '''
-STATE_NEW = '''def _retry(fn):
+STATE_NEW = '''_last_state_bytes = b"{}"
+
+
+def _retry(fn):
     """백신·다른 프로그램이 파일을 잠깐 잡고 있으면(PermissionError) 0.05초씩 기다려 다시 해 본다 (모두 약 1초)."""
     for _ in range(20):
         try:
@@ -159,26 +162,33 @@ STATE_NEW = '''def _retry(fn):
 
 def _read_state():
     """(상태, 깨진 원문). 파일이 없으면 ({}, b""), 내용이 깨졌으면 ({}, 원문). 있는데 읽지 못하면 OSError 를 그대로 올린다."""
+    global _last_state_bytes
     try:
         raw = _retry(STATE.read_bytes)
     except FileNotFoundError:
+        _last_state_bytes = b"{}"
         return {}, b""
     try:
         st = json.loads(raw.decode("utf-8"))
     except ValueError:
         st = None
-    return (st, b"") if isinstance(st, dict) else ({}, raw)
+    if isinstance(st, dict):
+        _last_state_bytes = raw
+        return st, b""
+    return {}, raw
 
 
 def load_state():
     try:
         return _read_state()[0]
-    except Exception:
-        return {}
+    except OSError:
+        # 읽기 전용 대체값. 매번 새 객체로 풀어 호출자의 편집이 섞이지 않게 한다.
+        return json.loads(_last_state_bytes.decode("utf-8"))
 
 
 def save_state(**kw):
     """임시 파일에 다 쓴 뒤 한 번에 바꿔 끼운다 — 어디서 실패해도 기존 파일은 그대로 남는다."""
+    global _last_state_bytes
     st, broken = _read_state()                  # 못 읽으면 여기서 멈춘다 (빈 상태로 덮지 않게)
     st.update(kw)
     data = json.dumps(st, ensure_ascii=False).encode("utf-8")      # 인코딩이 안 되면 파일을 건드리기 전에 멈춘다
@@ -194,6 +204,7 @@ def save_state(**kw):
             bad.write_bytes(broken)
             log_line("widget  상태 파일이 깨져 있어 %s 로 남기고 새로 저장" % bad.name)
         _retry(lambda: os.replace(tmp, STATE))
+        _last_state_bytes = data
     finally:
         try:
             tmp.unlink()                        # 성공했으면 이미 없다

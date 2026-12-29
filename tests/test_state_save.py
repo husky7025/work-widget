@@ -14,6 +14,7 @@ class StateFile(unittest.TestCase):
         self.K.BASE.mkdir(parents=True, exist_ok=True)
         for f in self.K.BASE.glob("widget_state*"):
             f.unlink()
+        self.K.load_state()  # 새 실행과 같이 이전 시험의 캐시를 비운다.
 
     def put(self, raw=None):
         raw = json.dumps(OLD, ensure_ascii=False).encode("utf-8") if raw is None else raw
@@ -82,6 +83,18 @@ class StateFile(unittest.TestCase):
         self.K.save_state(x=99)
         self.assertEqual(self.K.load_state(), dict(OLD, x=99))
         self.assertEqual(self.files(), ["widget_state.json"])
+
+    def test_temporary_read_error_uses_last_saved_copy(self):
+        self.put()
+        self.K.load_state()["memos"].clear()
+        with mock.patch.object(Path, "read_bytes", side_effect=OSError):
+            self.assertEqual(self.K.load_state(), OLD)
+        self.K.save_state(x=30, connect_people=[])
+        with mock.patch.object(Path, "read_bytes", side_effect=OSError):
+            self.assertEqual(self.K.load_state(), dict(OLD, x=30, connect_people=[]))
+            with self.assertRaises(OSError):
+                self.K.save_state(x=40)
+        self.assertEqual(self.K.load_state()["x"], 30)
 
     def test_unreadable_file_is_not_overwritten(self):
         raw = self.put()
