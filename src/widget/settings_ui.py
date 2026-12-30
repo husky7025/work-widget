@@ -6,6 +6,121 @@
 """
 
 
+def settings_style(top):
+    """이 설정 창에서만 쓰는 ttk 스타일. 다른 창의 기본 테마는 그대로 둔다."""
+    sty = ttk.Style(top)
+    edge = themes.mix(PANEL, WHITE, .19)
+    for element in ("Notebook.client", "Notebook.tab", "Combobox.field", "Combobox.downarrow",
+                    "Vertical.Scrollbar.trough", "Vertical.Scrollbar.thumb"):
+        if "WW." + element not in sty.element_names():
+            sty.element_create("WW." + element, "from", "clam", element)
+    sty.layout("WW.TNotebook", [("WW.Notebook.client", {"sticky": "nswe"})])
+    sty.layout("WW.TNotebook.Tab", [("WW.Notebook.tab", {"sticky": "nswe", "children": [
+        ("Notebook.padding", {"sticky": "nswe", "children": [
+            ("Notebook.focus", {"sticky": "nswe", "children": [("Notebook.label", {"sticky": ""})]})]})]})])
+    sty.configure("WW.TNotebook", background=PANEL, borderwidth=0, tabmargins=0,
+                  lightcolor=PANEL, darkcolor=PANEL, bordercolor=PANEL)
+    tab = "WW.TNotebook.Tab"
+    sty.configure(tab, font=F(9, True), padding=(px(10), px(7)), background=TILE_BG, foreground=STYLE.muted,
+                  bordercolor=PANEL, lightcolor=TILE_BG, darkcolor=TILE_BG, focuscolor=STYLE.muted)
+    shades = [("selected", GREEN), ("active", STYLE.hover)]
+    sty.map(tab, background=shades, lightcolor=shades, darkcolor=shades,
+            foreground=[("selected", ACTION_INK), ("active", WHITE)])
+    sty.layout("WW.TCombobox", [("WW.Combobox.field", {"sticky": "nswe", "children": [
+        ("WW.Combobox.downarrow", {"side": "right", "sticky": "ns"}),
+        ("Combobox.padding", {"sticky": "nswe", "children": [("Combobox.textarea", {"sticky": "nswe"})]})]})])
+    sty.configure("WW.TCombobox", padding=px(4), foreground=WHITE, fieldbackground=PANEL,
+                  background=POPUP["head"], arrowcolor=GREEN, arrowsize=px(15), insertcolor=WHITE,
+                  bordercolor=edge, lightcolor=PANEL, darkcolor=PANEL)
+    sty.map("WW.TCombobox", foreground=[("readonly", WHITE)], fieldbackground=[("readonly", PANEL)],
+            bordercolor=[("focus", GREEN)], selectbackground=[("focus", GREEN)], selectforeground=[("focus", ACTION_INK)])
+    # Windows 기본 목록 테두리가 빈 영역을 흰색으로 그리지 않도록 한다.
+    if "WW.Treeview.field" not in sty.element_names():
+        sty.element_create("WW.Treeview.field", "from", "default", "Treeview.field")
+    sty.layout("WW.Treeview", [("WW.Treeview.field", {"sticky": "nswe", "children": [
+        ("Treeview.treearea", {"sticky": "nswe"})]})])
+    sty.configure("WW.Treeview", font=F(9), rowheight=max(px(23), tkfont.Font(font=F(9)).metrics("linespace")+4),
+                  background=TILE_BG, fieldbackground=TILE_BG, foreground=WHITE, borderwidth=0)
+    sty.map("WW.Treeview", background=[("selected", GREEN)], foreground=[("selected", ACTION_INK)])
+    sty.layout("WW.Vertical.TScrollbar", [("WW.Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
+        ("WW.Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+    sty.configure("WW.Vertical.TScrollbar", background=themes.mix(PANEL, GREEN, .48), troughcolor=PANEL,
+                  bordercolor=PANEL, lightcolor=PANEL, darkcolor=PANEL, arrowsize=px(12), gripcount=0)
+
+
+def settings_section(parent, label):
+    card = tk.Frame(parent, bg=TILE_BG)
+    card.pack(fill="x", pady=(px(5), 0))
+    title = tk.Label(card, text=label, bg=TILE_BG, fg=GREEN, font=F(9, True), anchor="w",
+                     width=14, padx=px(12))
+    title.pack(side="left", anchor="n", pady=px(8))
+    box = tk.Frame(card, bg=TILE_BG)
+    box.pack(side="left", fill="x", expand=True, padx=(0, px(10)), pady=px(6))
+    return box
+
+
+def style_settings_controls(parent):
+    """탭이 처음 만들어질 때 표시 속성만 설정한다."""
+    for w in parent.winfo_children():
+        if isinstance(w, tk.Toplevel):
+            continue
+        if isinstance(w, tk.Button):
+            primary = w["bg"] == GREEN
+            danger = w["text"] in ("명단 삭제", "위젯 완전 종료")
+            w.configure(**themes.popup_button(POPUP, secondary=not primary))
+            if danger:
+                w.configure(fg=POPUP["danger"], activebackground=POPUP["warning_bg"])
+            elif not primary and w["text"].endswith("미리보기 및 변경"):
+                w.configure(bg=POPUP["head"], fg=GREEN)
+        elif isinstance(w, ttk.Combobox):
+            w.configure(style="WW.TCombobox")
+        elif isinstance(w, (tk.Entry, tk.Spinbox, tk.Listbox)):
+            w.configure(bg=PANEL, fg=WHITE, relief="flat", bd=2, highlightthickness=1,
+                        highlightcolor=GREEN, highlightbackground=themes.mix(PANEL, WHITE, .25),
+                        selectbackground=GREEN, selectforeground=ACTION_INK)
+            if isinstance(w, tk.Spinbox):
+                w.configure(buttonbackground=POPUP["head"], insertbackground=WHITE)
+            elif isinstance(w, tk.Entry):
+                w.configure(insertbackground=WHITE)
+        elif isinstance(w, tk.Radiobutton) and not int(w["indicatoron"]):
+            w.configure(bg=PANEL, selectcolor=GREEN, activeforeground=WHITE)
+        elif isinstance(w, (tk.Checkbutton, tk.Radiobutton)):
+            w.configure(bg=TILE_BG, activebackground=STYLE.hover, activeforeground=WHITE, cursor="hand2",
+                        selectcolor=PANEL, disabledforeground=STYLE.muted, highlightthickness=0)
+        elif isinstance(w, (tk.Label, tk.Frame)) and w["bg"] == PANEL:
+            w.configure(bg=TILE_BG)
+        style_settings_controls(w)
+
+
+def settings_page(frame):
+    """스크롤은 각 탭 안에서만 움직인다."""
+    canvas = tk.Canvas(frame, bg=PANEL, bd=0, highlightthickness=0, width=1, height=1, yscrollincrement=max(1, px(12)))
+    scroll = ttk.Scrollbar(frame, command=canvas.yview, style="WW.Vertical.TScrollbar", orient="vertical")
+    body = tk.Frame(canvas, bg=PANEL)
+    item = canvas.create_window(0, 0, window=body, anchor="nw")
+    canvas.configure(yscrollcommand=scroll.set)
+    canvas.pack(side="left", fill="both", expand=True)
+    frame.viewport = canvas
+    frame.body = body
+
+    def layout(event=None):
+        width = max(1, canvas.winfo_width())
+        height = body.winfo_reqheight() + px(6)
+        canvas.itemconfigure(item, width=width)
+        canvas.configure(scrollregion=(0, 0, width, height))
+        if height > canvas.winfo_height() + 1:
+            if not scroll.winfo_manager():
+                scroll.pack(side="right", fill="y")
+        elif scroll.winfo_manager():
+            scroll.pack_forget()
+            canvas.yview_moveto(0)
+
+    canvas.bind("<Configure>", layout)
+    body.bind("<Configure>", layout)
+    return body
+
+
+
 class SettingsMixin:
     def show_options(self):
         self.open_settings()
@@ -41,23 +156,27 @@ class SettingsMixin:
             top.iconbitmap(str(HERE0 / "업무위젯.ico"))
         except Exception:
             pass
-        sty = ttk.Style(top)
-        sty.configure("TNotebook.Tab", font=F(9, True), padding=(px(6), px(4)))
-        nb = ttk.Notebook(top)
-        nb.pack(fill="both", expand=True, padx=px(10), pady=(px(10), 0))
+        top.withdraw()
+        settings_style(top)
+        banner = tk.Frame(top, bg=PANEL)
+        banner.pack(fill="x", padx=px(15), pady=(px(12), px(10)))
+        logo = tk.Canvas(banner, width=px(26), height=px(26), bg=PANEL, highlightthickness=0)
+        logo.pack(side="left", padx=(0, px(8)))
+        for i, color in enumerate((GREEN, STYLE.icons[2], STYLE.icons[3], GREEN)):
+            x, y = px(1+13*(i%2)), px(1+13*(i//2))
+            round_rect(logo, x, y, x+px(10), y+px(10), px(5), fill=color, outline="")
+        tk.Label(banner, text="업무위젯 설정", bg=PANEL, fg=WHITE, font=F(14, True)).pack(side="left")
+        theme_link = tk.Button(banner, text=POPUP["mark"]+"  "+STYLE.name+"   ▾", command=lambda: choose_theme(),
+                               font=F(9, True), bg=TILE_BG, fg=GREEN, relief="flat", bd=0, cursor="hand2",
+                               activebackground=STYLE.hover, activeforeground=WHITE, padx=px(12), pady=px(5))
+        theme_link.pack(side="right")
+        nb = ttk.Notebook(top, style="WW.TNotebook", height=px(230), width=px(660))
         self.settings_nb, self.settings_tabs = nb, {}
         built = set()
-
-        def row(parent, label):
-            r = tk.Frame(parent, bg=PANEL)
-            r.pack(fill="x", padx=px(14), pady=(px(8), 0))
-            tk.Label(r, text=label, bg=PANEL, fg=WHITE, font=F(9, True), width=14, anchor="nw").pack(side="left", anchor="n")
-            box = tk.Frame(r, bg=PANEL)
-            box.pack(side="left", fill="x", expand=True)
-            return box
+        row = settings_section
 
         def hint(parent, text):
-            tk.Label(parent, text=text, bg=PANEL, fg=panel_ink("#7a756a"), font=F(8), justify="left", anchor="w", wraplength=px(520)).pack(fill="x")
+            tk.Label(parent, text=text, bg=PANEL, fg=STYLE.muted, font=F(9), justify="left", anchor="w", wraplength=px(500)).pack(fill="x")
 
         def check(parent, text, var, cmd=None, state="normal", note=None):
             tk.Checkbutton(parent, text=text, variable=var, command=cmd, state=state, bg=PANEL, activebackground=PANEL, activeforeground=WHITE,
@@ -68,7 +187,16 @@ class SettingsMixin:
         def radio(parent, text, var, value, cmd, side="left", state="normal"):
             b = tk.Radiobutton(parent, text=text, variable=var, value=value, command=cmd, state=state, bg=PANEL, activebackground=PANEL, activeforeground=WHITE,
                                fg=WHITE, font=F(9), selectcolor=TILE_BG, anchor="w")
-            b.pack(side=side, padx=(0, px(8)), anchor="w")
+            if side == "left":
+                b.configure(indicatoron=False, relief="flat", offrelief="flat", padx=px(7), pady=px(4),
+                            bd=0, highlightthickness=0, cursor="hand2", activebackground=STYLE.hover,
+                            activeforeground=WHITE, bg=PANEL, selectcolor=GREEN)
+                def reflect(*_):
+                    b.configure(fg=ACTION_INK if var.get() == value else WHITE)
+                reflect()
+                trace = var.trace_add("write", reflect)
+                b.bind("<Destroy>", lambda e: var.trace_remove("write", trace), add="+")
+            b.pack(side=side, padx=(0, px(4)), anchor="w")
             return b
 
         def button(parent, text, cmd, side="left", primary=False):
@@ -79,7 +207,7 @@ class SettingsMixin:
 
         def add_tab(key, title, builder):
             f = tk.Frame(nb, bg=PANEL)
-            nb.add(f, text=title)
+            nb.add(f, text=title.strip())
             self.settings_tabs[key] = f
             f._build = builder
             return f
@@ -93,15 +221,20 @@ class SettingsMixin:
             dialog.configure(bg=PANEL)
             dialog.resizable(False, False)
             choice = tk.StringVar(dialog, value=THEME)
+            tk.Label(dialog, text="디자인 테마", font=F(13, True), bg=PANEL, fg=WHITE).pack(anchor="w", padx=px(16), pady=(px(14), 0))
             options = tk.Frame(dialog, bg=PANEL)
             options.pack(pady=px(12), padx=px(16))
-            preview = tk.Frame(dialog, bg=PANEL)
+            border = tk.Frame(dialog, bg=POPUP["edge"], padx=2, pady=2)
+            border.pack(padx=px(20))
+            preview = tk.Frame(border, bg=PANEL, padx=px(7), pady=px(5))
             preview.pack()
 
             def render():
                 for child in preview.winfo_children():
                     child.destroy()
-                draw_theme_preview(preview, choice.get())
+                picked = choice.get()
+                border.configure(bg=themes.popup_palette(picked)["edge"])
+                draw_theme_preview(preview, picked)
 
             for key, style in themes.THEMES.items():
                 radio(options, style.name, choice, key, render)
@@ -118,6 +251,8 @@ class SettingsMixin:
 
             button(actions, "적용하고 위젯 다시 켜기", apply, primary=True)
             button(actions, "취소", dialog.destroy)
+            style_settings_controls(actions)
+            actions.configure(bg=TILE_BG)
             dialog.bind("<Escape>", lambda e: dialog.destroy())
             dialog.update_idletasks()
             width, height = dialog.winfo_reqwidth(), dialog.winfo_reqheight()
@@ -156,19 +291,19 @@ class SettingsMixin:
             br.pack(fill="x", pady=(px(4), 0))
             button(br, "모두 켜기", lambda: self.set_all_tiles(True))
             button(br, "모두 끄기", lambda: self.set_all_tiles(False))
-            hint(c, "끈 카드는 빠지고 남은 카드끼리 붙어요. 다시 켜면 원래 자리로 돌아와요")
+            hint(c, "카드를 다시 켜면 원래 자리로 돌아와요.")
             c = row(f, "카드 자리")
             br = tk.Frame(c, bg=PANEL)
             br.pack(fill="x")
             self.arr_btn = button(br, "끝내기" if self.arranging else "자리 바꾸기", self.toggle_arrange, primary=True)
             button(br, "처음 배치로", self.on_tile_reset)
-            hint(c, "카드를 끌어 다른 카드 위에 놓으면 둘의 자리가 바뀌어요. 시계 카드끼리, 단추 카드끼리 바꿀 수 있어요")
+            hint(c, "시계끼리, 단추끼리 서로 끌어 놓으면 자리가 바뀌어요.")
             c = row(f, "투명도")
             rr = tk.Frame(c, bg=PANEL)
             rr.pack(fill="x")
             for pct in range(100, 20, -10):
                 radio(rr, "%d%%" % pct, self.opa_var, pct, lambda: self.on_opacity(self.opa_var.get()))
-            hint(c, "30%는 흐리게 — 바꾸면 바로 보여요")
+            hint(c, "숫자가 낮을수록 위젯이 투명해져요.")
             c = row(f, "위젯 크기")
             rr = tk.Frame(c, bg=PANEL)
             rr.pack(fill="x")
@@ -182,7 +317,7 @@ class SettingsMixin:
             self.fold_custom_btn = radio(rr, self.fold_custom_label(), self.fold_var, -1, self.on_fold_custom)
             br = tk.Frame(c, bg=PANEL)
             br.pack(fill="x", pady=(px(4), 0))
-            hint(br, "안 쓰는 동안 작은 단추로 접혀요")
+            hint(br, "선택한 시간 동안 사용하지 않으면 작은 단추로 접혀요.")
             button(br, "지금 접기", lambda: self.root.after(150, self.fold))
             c = row(f, "보이기")
             if self.cal is not None:
@@ -276,29 +411,46 @@ class SettingsMixin:
 
         def on_tab(_e=None):
             f = nb.nametowidget(nb.select())
-            if f in built:
-                return
-            built.add(f)
-            try:
-                f._build(f)
-            except Exception as e:
-                K.log_line("업무위젯 설정 탭 오류 %r" % e)
-                tk.Label(f, text="이 탭을 열지 못했어요 (%s)" % str(e)[:80], bg=PANEL, fg="#c82014", font=F(9)).pack(padx=px(14), pady=px(14))
-
-        def on_tab_changed(_e=None):
-            on_tab()
+            if f not in built:
+                built.add(f)
+                body = settings_page(f)
+                try:
+                    f._build(body)
+                    style_settings_controls(body)
+                except Exception as e:
+                    K.log_line("업무위젯 설정 탭 오류 %s" % type(e).__name__)
+                    tk.Label(body, text="이 탭을 열지 못했어요 (%s)" % type(e).__name__,
+                             bg=PANEL, fg=POPUP["danger"], font=F(9)).pack(padx=px(14), pady=px(14))
             top.update_idletasks()
-            top.geometry("")                           # 탭마다 필요한 크기가 달라서 창이 따라 맞춘다
+            max_h = max(px(170), top.winfo_screenheight()-px(165)-90)
+            nb.configure(height=min(max_h, max(px(115), f.body.winfo_reqheight()+px(10))),
+                         width=max(px(660), f.body.winfo_reqwidth()+px(18)))
+            top.update_idletasks()
+            if top.winfo_ismapped():
+                w, h = top.winfo_reqwidth(), top.winfo_reqheight()
+                x, y = K.fit_on_screen(top.winfo_x(), top.winfo_y(), w, h)
+                top.geometry("%dx%d+%d+%d" % (w, h, x, y))
 
-        nb.bind("<<NotebookTabChanged>>", on_tab_changed)
+        def wheel(event):
+            if isinstance(event.widget, (tk.Listbox, tk.Spinbox, ttk.Combobox, ttk.Treeview)):
+                return
+            canvas = nb.nametowidget(nb.select()).viewport
+            if canvas.yview() != (0., 1.):
+                canvas.yview_scroll(-3 if event.delta > 0 else 3, "units")
+
+        top.bind("<MouseWheel>", wheel, add="+")
+        nb.bind("<<NotebookTabChanged>>", on_tab)
         bot = tk.Frame(top, bg=PANEL)
-        bot.pack(fill="x", padx=px(10), pady=px(8))
+        bot.pack(side="bottom", fill="x", padx=px(14), pady=px(9))
+        nb.pack(fill="both", expand=True, padx=px(12))
         self.settings_msg = tk.Label(bot, text="테마와 크기는 위젯을 다시 켜면 적용돼요", bg=PANEL, fg=STYLE.muted, font=F(9), anchor="w", justify="left", wraplength=px(480))
         self.settings_msg.pack(side="left", fill="x", expand=True)
         tk.Button(bot, text="닫기", font=F(9, True), command=lambda: self.close_settings(), relief="groove", padx=px(14),
                   bg=GREEN, fg=ACTION_INK).pack(side="right")
         tk.Button(bot, text="위젯 완전 종료", font=F(9), command=self.quit_from_menu_settings, relief="groove", padx=px(10),
                   bg=TILE_BG, fg=WHITE).pack(side="right", padx=(0, px(8)))
+        style_settings_controls(bot)
+        self.settings_msg.configure(bg=PANEL)
         top.protocol("WM_DELETE_WINDOW", self.close_settings)
         top.bind("<Escape>", lambda e: self.close_settings())
         top.minsize(px(640), 0)
@@ -312,6 +464,7 @@ class SettingsMixin:
             y = max(0, top.winfo_screenheight() - px(48) - h)
         x = max(0, min(x, top.winfo_screenwidth() - w))
         top.geometry("+%d+%d" % (x, y))
+        top.deiconify()
         if tab == "menus" and sub:
             top.after(200, lambda: self.picker_nb.select(self.picker_tabs[sub]) if sub in getattr(self, "picker_tabs", {}) else None)
 
@@ -379,16 +532,11 @@ class SettingsMixin:
         tk.Label(f, text="🔒 인증서 암호는 이 PC의 «Windows 자격 증명 관리자»에만 저장돼요. 다른 서버로 보내지 않아요.",
                  bg=PANEL, fg=panel_ink("#166534"), font=F(9), anchor="w", justify="left", wraplength=px(560)).pack(fill="x", padx=px(14), pady=(px(10), 0))
 
-        def line(label, sub=""):
-            r = tk.Frame(f, bg=PANEL)
-            r.pack(fill="x", padx=px(14), pady=(px(10), 0))
-            tk.Label(r, text=label, bg=PANEL, fg=WHITE, font=F(9, True), width=14, anchor="nw").pack(side="left", anchor="n")
-            box = tk.Frame(r, bg=PANEL)
-            box.pack(side="left", fill="x", expand=True)
-            return box
+        def line(label):
+            return settings_section(f, label)
 
         def sub_hint(box, text):
-            lb = tk.Label(box, text=text, bg=PANEL, fg=panel_ink("#7a756a"), font=F(8), anchor="w", justify="left", wraplength=px(420))
+            lb = tk.Label(box, text=text, bg=PANEL, fg=STYLE.muted, font=F(8), anchor="w", justify="left", wraplength=px(420))
             lb.pack(fill="x")
             return lb
 

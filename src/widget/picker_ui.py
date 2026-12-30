@@ -16,9 +16,6 @@ class PickerMixin:
             threading.Thread(target=store_apps, daemon=True).start()
         top = parent
         self.picker = top
-        sty = ttk.Style(top)
-        sty.configure("Treeview", font=F(9), rowheight=px(22))
-        sty.configure("TNotebook.Tab", font=F(9, True), padding=(px(12), px(4)))
         kinds = ("neis", "edu", "mine") if MINE_ON else ("neis", "edu")      # 업무전용 칸을 끄면 그 탭은 숨기고, 넣어 둔 목록은 그대로 둔다
         chosen = {k: [dict(x) for x in self.submenus.get(k, [])] for k in kinds}
         state = {"cat": self.load_catalog(), "mtime": self._menus_mtime()}
@@ -45,7 +42,7 @@ class PickerMixin:
 
         head = tk.Label(top, bg=PANEL, fg=STYLE.muted, font=F(9), justify="left", anchor="w")
         head.pack(fill="x", padx=px(12), pady=(px(10), px(4)))
-        nb = ttk.Notebook(top)
+        nb = ttk.Notebook(top, style="WW.TNotebook")
         nb.pack(fill="both", expand=True, padx=px(10))
         views = {}
         self.picker_nb, self.picker_tabs = nb, {}
@@ -60,8 +57,8 @@ class PickerMixin:
                      else "전체 메뉴 — 눌러서 넣기 / 빼기", bg=PANEL, fg=WHITE, font=F(9, True), anchor="w").pack(fill="x")
             tvf = tk.Frame(lf, bg=PANEL)
             tvf.pack(fill="both", expand=True)
-            tv = ttk.Treeview(tvf, show="tree", height=16, selectmode="browse")
-            sb = ttk.Scrollbar(tvf, orient="vertical", command=tv.yview)
+            tv = ttk.Treeview(tvf, style="WW.Treeview", show="tree", height=16, selectmode="browse")
+            sb = ttk.Scrollbar(tvf, style="WW.Vertical.TScrollbar", orient="vertical", command=tv.yview)
             tv.configure(yscrollcommand=sb.set)
             tv.pack(side="left", fill="both", expand=True)
             sb.pack(side="right", fill="y")

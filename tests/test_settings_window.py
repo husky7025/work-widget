@@ -2,6 +2,7 @@ import sys, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import harness
+from unittest.mock import patch
 
 
 class SettingsWindow(unittest.TestCase):
@@ -25,9 +26,23 @@ class SettingsWindow(unittest.TestCase):
         for key, f in w.settings_tabs.items():
             if key == "setup":      # 시험 폴더에는 키트(teacher_config 등)가 없다 — 실제 설치본에서 따로 확인
                 continue
-            self.assertTrue(f.winfo_children(), key)       # 오류가 나면 «열지 못했어요» 글 하나만 남는다
-            for c in f.winfo_children():
+            self.assertTrue(f.body.winfo_children(), key)       # 오류가 나면 «열지 못했어요» 글 하나만 남는다
+            for c in f.body.winfo_children():
                 self.assertNotIn("열지 못했어요", str(c.cget("text")) if c.winfo_class() == "Label" else "", key)
+
+    def test_short_screen_scrolls_only_the_tab(self):
+        w = self.make()
+        with patch.object(self.W.tk.Toplevel, "winfo_screenheight", return_value=640):
+            w.open_settings()
+            w.root.update()
+            page = w.settings_tabs["view"].viewport
+            self.assertLess(page.yview()[1], 1)
+            footer = w.settings_msg.winfo_rooty()
+            page.yview_moveto(1)
+            w.root.update()
+            self.assertGreater(page.yview()[0], 0)
+            self.assertEqual(w.settings_msg.winfo_rooty(), footer)
+            self.assertTrue(w.settings_msg.winfo_ismapped())
 
     def test_single_window_and_gear_opens_it(self):
         w = self.make()
