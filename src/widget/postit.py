@@ -14,6 +14,9 @@ import tkinter.font as tkfont
 import uuid
 from datetime import datetime, timedelta
 from tkinter import messagebox
+import widget_themes as themes
+
+POPUP = themes.popup_palette("classic")
 
 ADD_INK, MORE_INK = "#00754A", "#6b6b6b"
 YEL = "#fff3c4"       # 포스트잇 바탕
@@ -508,16 +511,19 @@ def card_window(master, px, font, title, p=None, warn=False):
     d = tk.Toplevel(master)
     d.overrideredirect(True)
     d.attributes("-topmost", True)
-    d.configure(bg="#c82014" if warn else p["edge"])
+    d.configure(bg=p.get("danger", "#c82014") if warn else p["edge"])
     inner = tk.Frame(d, bg=p["bg"])
     inner.pack(fill="both", expand=True, padx=2, pady=2)
-    head = tk.Frame(inner, bg=p["head"], cursor="fleur")
+    bar = p.get("warning_bg", p["head"]) if warn else p["head"]
+    head = tk.Frame(inner, bg=bar, cursor="fleur")
     head.pack(fill="x")
-    lb = tk.Label(head, text=title, bg=p["head"], fg=INK, font=font(9, True), cursor="fleur")
+    lb = tk.Label(head, text=title, bg=bar, fg=p.get("danger" if warn else "accent", INK), font=font(9, True), cursor="fleur")
     lb.pack(side="left", padx=px(10), pady=px(6))
-    x = tk.Label(head, text="✕", bg=p["head"], fg="#5c5c5c", font=font(9), cursor="hand2", padx=px(10))
+    x = tk.Label(head, text="✕", bg=bar, fg=p.get("muted", "#5c5c5c"), font=font(9), cursor="hand2", padx=px(10))
     x.pack(side="right")
     x.bind("<Button-1>", lambda e: d.destroy())
+    if "glint" in p:
+        tk.Frame(inner, height=1, bg=p["danger"] if warn else p["glint"]).pack(fill="x")
     pos = {}
 
     def start(e):
@@ -608,19 +614,22 @@ def keep_place(d, x, y, geo):
 
 
 def notice_popup(master, px, font, title, sub="", body=(), p=None, warn=False):
-    p = p or PALETTE["yellow"]
+    memo_color = p.get("head") if p and "name" in p else None
+    p = POPUP
     d, inner = card_window(master, px, font, "🔔 업무위젯 알림", p, warn)
-    tk.Label(inner, text=title, bg=p["bg"], fg="#c82014" if warn else INK, font=font(13, True), wraplength=px(340),
+    if memo_color:
+        tk.Frame(inner, height=px(4), bg=memo_color).pack(fill="x")
+    tk.Label(inner, text=title, bg=p["bg"], fg=p["danger"] if warn else p["ink"], font=font(13, True), wraplength=px(340),
              justify="left").pack(anchor="w", padx=px(16), pady=(px(14), px(2)))
     if sub:
-        tk.Label(inner, text=sub, bg=p["bg"], fg="#c26a00", font=font(9)).pack(anchor="w", padx=px(16))
+        tk.Label(inner, text=sub, bg=p["bg"], fg=p["warning"], font=font(9)).pack(anchor="w", padx=px(16))
     body = list(body)
     if body:
         more = len(body) - 5
         txt = "\n".join(l if len(l) <= 40 else l[:39] + "…" for l in body[:5]) + ("\n… 외 %d줄" % more if more > 0 else "")
-        tk.Label(inner, text=txt, bg=p["bg"], fg=INK, font=font(10), wraplength=px(340), justify="left"
+        tk.Label(inner, text=txt, bg=p["bg"], fg=p["ink"], font=font(10), wraplength=px(340), justify="left"
                  ).pack(anchor="w", padx=px(16), pady=(px(8), 0))
-    tk.Button(inner, text="확인", font=font(10, True), relief="groove", bg="#00754A", fg="#ffffff", padx=px(22),
+    tk.Button(inner, text="확인", font=font(10, True), **themes.popup_button(p), padx=px(22),
               command=d.destroy).pack(pady=(px(14), px(14)))
     live = [q for q in _LIVE_NOTICES if q.winfo_exists()]
     card_show(d, px, off=len(live) * px(28), min_w=px(320))            # 여러 개가 한꺼번에 울리면 조금씩 비껴 쌓는다
@@ -634,7 +643,7 @@ def notice_popup(master, px, font, title, sub="", body=(), p=None, warn=False):
 
 def ask_yesno(master, px, font, title, message, yes="예", no="아니오", p=None, warn=False):
     """둥근 카드 확인 창 (윈도우 기본 확인창 대신). 예 → True, 아니오·✕·Esc → False. 답할 때까지 기다린다."""
-    p = p or NEUTRAL
+    p = POPUP if not p or "accent" not in p else p
     d, inner = card_window(master, px, font, title, p, warn)
     ans = [False]
 
@@ -642,14 +651,14 @@ def ask_yesno(master, px, font, title, message, yes="예", no="아니오", p=Non
         ans[0] = v
         d.destroy()
 
-    tk.Label(inner, text=message, bg=p["bg"], fg=INK, font=font(10), justify="left", wraplength=px(380)
+    tk.Label(inner, text=message, bg=p["bg"], fg=p["ink"], font=font(10), justify="left", wraplength=px(380)
              ).pack(anchor="w", padx=px(18), pady=(px(14), px(4)))
     bf = tk.Frame(inner, bg=p["bg"])
     bf.pack(pady=(px(10), px(14)))
-    by = tk.Button(bf, text=yes, font=font(10, True), relief="groove", bg="#00754A", fg="#ffffff", padx=px(18),
+    by = tk.Button(bf, text=yes, font=font(10, True), **themes.popup_button(p, warning=warn), padx=px(18),
                    command=lambda: done(True))
     by.pack(side="left", padx=px(4))
-    tk.Button(bf, text=no, font=font(10), relief="groove", bg=p["field"], padx=px(14), command=lambda: done(False)
+    tk.Button(bf, text=no, font=font(10), **themes.popup_button(p, secondary=True), padx=px(14), command=lambda: done(False)
               ).pack(side="left", padx=px(4))
     d.bind("<Return>", lambda e: done(True))
     d.bind("<Escape>", lambda e: done(False))

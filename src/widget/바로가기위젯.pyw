@@ -174,6 +174,9 @@ SECOND_BG = STYLE.hover if CUSTOM else "#eef6f2"
 SECOND_EDGE = GREEN if CUSTOM else "#a9cdbf"
 BORDER = EDGE if CUSTOM else "#d6d1c6"
 ACTION_INK = PANEL if DARK else "#ffffff"
+POPUP = themes.popup_palette(THEME)
+if MEMO is not None:
+    MEMO.POPUP = POPUP
 
 
 def panel_ink(color):
@@ -2239,24 +2242,23 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         old = getattr(self, "fill_pop", None)
         if old is not None and old.winfo_exists():
             old.destroy()
-        acc = FILL_TONE[0] if ok else "#c82014"
-        top, inner, is_card = self.card("업무위젯 — 나이스 칸 채우기", accent=acc)
+        acc = GREEN if ok else POPUP["danger"]
+        top, inner, is_card = self.card("업무위젯 — 나이스 칸 채우기", accent=acc, warn=not ok)
         self.fill_pop = top
         if not is_card:
             try:
                 top.iconbitmap(str(HERE0 / "업무위젯.ico"))
             except Exception:
                 pass
-        tk.Frame(inner, bg=acc, height=px(6)).pack(fill="x")
-        body = tk.Frame(inner, bg=PANEL)
+        body = tk.Frame(inner, bg=POPUP["bg"])
         body.pack(padx=px(22), pady=(px(14), px(6)))
         head = "✎  나이스에 칸을 다 채웠어요" if ok else "⚠️  칸을 다 채우지 못했어요"
-        tk.Label(body, text=head, bg=PANEL, fg=acc, font=F(13, True)).pack(anchor="w")
+        tk.Label(body, text=head, bg=POPUP["bg"], fg=acc, font=F(13, True)).pack(anchor="w")
         what = re.sub(r"^✅\s*", "", done_msg).split(" — ")[0]
         if not ok:
             what = re.sub(r"\s*칸을 채웠어요.*$", "", what)      # «출장 12-01 15:00~17:00» 만
         lines = [what] + ([summary] if ok and summary else [])
-        tk.Label(body, text="\n".join(lines), bg=PANEL, fg=WHITE, font=F(10, True), justify="left").pack(anchor="w", pady=(px(8), 0))
+        tk.Label(body, text="\n".join(lines), bg=POPUP["bg"], fg=WHITE, font=F(10, True), justify="left").pack(anchor="w", pady=(px(8), 0))
         if ok:
             steps = ("나이스 창에서 이렇게 마무리해 주세요\n"
                      "  ① 날짜·시간·일수(시간 합)가 맞는지 보기\n"
@@ -2265,8 +2267,8 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         else:
             steps = ("멈춘 까닭: %s\n\n나이스 창에 채워진 데까지 남아 있으면 거기서 마저 채우거나, 창을 닫고 다시 해 보세요."
                      % (err or "알 수 없음 — ⚙ → 도움말·업데이트 → 문제 해결용 기록 복사"))
-        tk.Label(body, text=steps, bg=PANEL, fg=panel_ink("#4b4b4b"), font=F(9), justify="left", wraplength=px(380)).pack(anchor="w", pady=(px(10), 0))
-        b = tk.Button(inner, text="확인", font=F(10, True), bg=acc, fg="white", relief="flat", padx=px(24), cursor="hand2", command=top.destroy)
+        tk.Label(body, text=steps, bg=POPUP["bg"], fg=STYLE.muted, font=F(9), justify="left", wraplength=px(380)).pack(anchor="w", pady=(px(10), 0))
+        b = tk.Button(inner, text="확인", font=F(10, True), padx=px(24), command=top.destroy, **themes.popup_button(POPUP, warning=not ok))
         b.pack(pady=(px(6), px(16)))
         top.bind("<Return>", lambda e: top.destroy())
         top.bind("<Escape>", lambda e: top.destroy())
@@ -2407,7 +2409,7 @@ class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin
         self.paint_sanctn()
         self.say("결재대기 반짝임을 켰어요" if self.glow_on else "결재대기 반짝임을 껐어요", "#00754A" if self.glow_on else "#5c5c5c")
 
-    CARD_P = {"bg": "#f2f0eb", "head": "#e4e0d8", "edge": "#cfc9bd", "field": "#ffffff"}      # 위젯 판(PANEL) 색의 카드
+    CARD_P = POPUP
 
     def card(self, title, accent=None, warn=False, master=None):
         """작은 알림·확인 창의 바탕 — 둥근 카드(postit.card_window). → (창, 안쪽 틀, 카드인가). 모듈이 없으면 보통 창."""
@@ -2914,12 +2916,11 @@ if failed:
                 pop = tk.Toplevel(self.root)
                 pop.overrideredirect(True)
                 pop.attributes("-topmost", True)
-                pop.configure(bg=color)
-                inner = tk.Frame(pop, bg="#ffffff")
+                inner = tk.Frame(pop, bg=POPUP["bg"])
                 inner.pack(padx=2, pady=2)
-                pop._t = tk.Label(inner, bg="#ffffff", font=F(12, True))
-                pop._t.pack(padx=px(22), pady=(px(14), 2))
-                pop._s = tk.Label(inner, bg="#ffffff", fg="#5c5c5c", font=F(9))
+                pop._t = tk.Label(inner, font=F(12, True), padx=px(22), pady=px(10))
+                pop._t.pack(fill="x", pady=(0, px(9)))
+                pop._s = tk.Label(inner, bg=POPUP["bg"], fg=STYLE.muted, font=F(9), wraplength=px(390))
                 pop._s.pack(padx=px(22), pady=(0, px(14)))
                 for w in (pop, inner, pop._t, pop._s):
                     w.bind("<Button-1>", lambda e: self.close_upd_popup())
@@ -2929,8 +2930,10 @@ if failed:
                         MEMO.make_round(pop, px(12))
                     except Exception:
                         pass
-            pop.configure(bg=color)
-            pop._t.configure(text=title, fg=color)
+            tone = {"#c82014": POPUP["danger"], "#b7791f": POPUP["warning"],
+                    "#5c5c5c": STYLE.muted}.get(color, GREEN)
+            pop.configure(bg=tone)
+            pop._t.configure(text=title, fg=tone, bg=POPUP["warning_bg"] if color == "#c82014" else POPUP["head"])
             pop._s.configure(text=sub)
             pop.update_idletasks()
             w, h = pop.winfo_reqwidth(), pop.winfo_reqheight()
@@ -2949,6 +2952,10 @@ if failed:
             self.say(title + (" — " + sub if sub else ""), color)
 
     def close_upd_popup(self):
+        # 클릭으로 먼저 닫았을 때 남은 예약이 다음 알림을 닫지 않도록 한다.
+        pending = getattr(self, "_upd_pop_after", None)
+        if pending:
+            self.root.after_cancel(pending)
         self._upd_pop_after = None
         pop = getattr(self, "_upd_pop", None)
         if pop is not None:

@@ -7,6 +7,11 @@ build.py 도 WHATSNEW 를 읽는다: VERSION 의 버전이 여기 없으면 배�
 """
 
 WHATSNEW = [       # (버전, [바뀐 점]) — 최신이 위
+    ("0.24.1", [
+        "접속·결재·메모 알림과 나이스 작업 결과, 업데이트 안내, 확인창에 선택한 테마가 적용돼요.",
+        "긴급 결재와 오류는 붉은색으로 표시하고, 접속 알림은 이름과 시각을 나눠 보여 드려요.",
+        "업데이트 알림을 먼저 닫아도 다음 알림이 너무 일찍 사라지지 않도록 고쳤어요.",
+    ]),
     ("0.24.0", [
         "새 버전으로 바뀌면 무엇이 달라졌는지 이 창으로 알려 드려요.",
         "⚙ 설정 → 도움말·업데이트 → «새로워진 점»에서 다시 볼 수 있어요.",
@@ -64,20 +69,22 @@ class WhatsNewMixin:
             top.iconbitmap(str(HERE0 / "업무위젯.ico"))
         except Exception:
             pass
-        tk.Label(top, text="🎉 업무위젯 v%s" % current, bg=PANEL, fg=WHITE, font=F(13, True)).pack(padx=px(22), pady=(px(16), 0))
-        tk.Label(top, text="이런 점이 새로워졌어요", bg=PANEL, fg=STYLE.muted, font=F(9)).pack(padx=px(22), pady=(px(2), px(4)))
+        head = tk.Frame(top, bg=POPUP["head"])
+        head.pack(fill="x")
+        tk.Label(head, text="🎉 업무위젯 v%s" % current, bg=POPUP["head"], fg=GREEN, font=F(13, True)).pack(padx=px(22), pady=(px(14), 0))
+        tk.Label(head, text="이런 점이 새로워졌어요", bg=POPUP["head"], fg=STYLE.muted, font=F(9)).pack(padx=px(22), pady=(px(2), px(10)))
 
         def close():
             self.whatsnew_mark(current)
             self.whatsnew_win = None
             top.destroy()
 
-        tk.Button(top, text="확인", font=F(9, True), command=close, relief="groove", padx=px(28),
-                  bg=GREEN, fg=ACTION_INK).pack(side="bottom", pady=(px(12), px(14)))
+        tk.Button(top, text="확인", font=F(9, True), command=close, padx=px(28),
+                  **themes.popup_button(POPUP)).pack(side="bottom", pady=(px(12), px(14)))
 
-        text = tk.Text(top, bg=PANEL, fg=WHITE, font=F(9), relief="flat", highlightthickness=0, wrap="word",
+        text = tk.Text(top, bg=TILE_BG, fg=WHITE, font=F(9), relief="flat", highlightthickness=0, wrap="word",
                        width=46, height=1, padx=px(18), pady=px(4), cursor="arrow")
-        text.tag_configure("ver", font=F(10, True), spacing1=px(8), spacing3=px(2))
+        text.tag_configure("ver", foreground=GREEN, font=F(10, True), spacing1=px(8), spacing3=px(2))
         text.tag_configure("item", lmargin1=0, lmargin2=px(12), spacing3=px(3))
         for i, (version, lines) in enumerate(notes):
             if len(notes) > 1:

@@ -45,6 +45,29 @@ def mix(a, b, k):
                          for i in (1, 3, 5))
 
 
+def popup_palette(key):
+    """알림·확인창 전용 색. 메모의 개별 종이 색은 바꾸지 않는다."""
+    t = THEMES[key]
+    dark = key == "dark"
+    head = {"classic": "#e0eee6", "apple": "#e3ecf9", "toss": "#e7f1ff",
+            "paper": "#f9e6c9", "dark": "#1c3c48"}[key]
+    return dict(bg=t.tile, head=head, field=t.panel, ink=t.ink, muted=t.muted,
+                edge=mix(t.edge, t.accent, .42), accent=t.accent,
+                button_ink=t.panel if dark else "#ffffff",
+                danger="#ff9f95" if dark else "#b62622",
+                warning="#ffd58b" if dark else "#945211",
+                warning_bg="#4a2930" if dark else "#ffebe6",
+                glint=mix(t.tile, t.accent, .32 if dark else .13),
+                mark="✿" if key == "paper" else "●")
+
+
+def popup_button(p, warning=False, secondary=False):
+    bg = p["field"] if secondary else p["danger"] if warning else p["accent"]
+    return dict(bg=bg, fg=p["ink"] if secondary else p["button_ink"],
+                activebackground=p["head"], activeforeground=p["ink"], relief="flat",
+                cursor="hand2", bd=0, pady=4, highlightthickness=0)
+
+
 def configure_aux(theme, memo, cal):
     if memo:
         # 개별 메모 색상은 유지하고 종이와 머리글의 색조만 맞춘다.

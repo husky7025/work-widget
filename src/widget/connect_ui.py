@@ -283,20 +283,30 @@ class ConnectMixin:
             pop = self._connect_pop = tk.Toplevel(self.root)
             pop.overrideredirect(True)
             pop.attributes("-topmost", True)
-            pop.configure(bg=GREEN)
-            inner = tk.Frame(pop, bg="#ffffff")
+            pop.configure(bg=POPUP["edge"])
+            inner = tk.Frame(pop, bg=TILE_BG)
             inner.pack(padx=2, pady=2)
-            tk.Label(inner, text="💬 선생님이 접속했어요", bg="#ffffff", fg="#00754A" if DARK else GREEN, font=F(11, True)).pack(padx=px(22), pady=(px(12), px(4)))
-            pop._list = tk.Label(inner, bg="#ffffff", font=F(10), justify="left")
-            pop._list.pack(padx=px(22))
-            tk.Button(inner, text="닫기", font=F(9, True), command=pop.destroy, relief="groove", padx=px(18),
-                      bg=GREEN, fg=ACTION_INK).pack(pady=px(10))
+            tk.Label(inner, text=POPUP["mark"] + "  선생님이 접속했어요", bg=POPUP["head"], fg=GREEN,
+                     font=F(11, True), padx=px(18), pady=px(10)).pack(fill="x")
+            tk.Frame(inner, bg=POPUP["glint"], height=1).pack(fill="x")
+            rows = tk.Frame(inner, bg=TILE_BG)
+            rows.pack(fill="x", padx=px(18), pady=(px(12), 0))
+            pop._list = tk.Label(rows, bg=TILE_BG, fg=WHITE, font=F(10, True), justify="left")
+            pop._list.pack(side="left")
+            pop._times = tk.Label(rows, bg=TILE_BG, fg=STYLE.muted, font=F(10, True), justify="right")
+            pop._times.pack(side="right", padx=(px(16), 0))
+            tk.Button(inner, text="닫기", font=F(9, True), command=pop.destroy, padx=px(22),
+                      **themes.popup_button(POPUP)).pack(pady=px(12))
+            if MEMO is not None:
+                MEMO.make_round(pop, px(12))
             pop._rows = {}
         stamp = time.strftime("%H:%M")
         for name in names:
             pop._rows.pop(name, None)
             pop._rows[name] = stamp
-        pop._list.configure(text="\n".join("%s 선생님   %s" % (n, t) for n, t in list(pop._rows.items())[-10:]))
+        visible = list(pop._rows.items())[-10:]
+        pop._list.configure(text="\n".join(n + " 선생님" for n, _ in visible))
+        pop._times.configure(text="\n".join(t for _, t in visible))
         pop.update_idletasks()
         w, h = pop.winfo_reqwidth(), pop.winfo_reqheight()
         x, y = K.fit_on_screen(pop.winfo_screenwidth() - w - px(12), pop.winfo_screenheight() - h - px(60), w, h)
