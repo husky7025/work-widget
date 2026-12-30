@@ -104,3 +104,29 @@ class ThemeTests(TestCase):
                 self.assertFalse(c.frame_image.transparency_get(211, h-2))
                 self.assertFalse(c.frame_image.transparency_get(211, h//2))
             c.destroy()
+
+
+class CalendarMemoThemeTests(TestCase):
+    def test_dark_calendar_note_and_alarm(self):
+        # 시험 환경에서는 모듈을 한 번만 읽으므로 앱 시작 시의 색 설정을 재현한다.
+        m = harness.load()
+        self.addCleanup(m.themes.configure_aux, m.STYLE, m.MEMO, m.CAL)
+        dark = m.themes.THEMES["dark"]
+        m.themes.configure_aux(dark, m.MEMO, m.CAL)
+        m, w = harness.make({"memo_on": True, "cal_on": True})
+        self.addCleanup(harness.close, w)
+        note = m.MEMO.new_memo("테스트")
+        note["color"] = "blue"
+        w.memo_strip.memos.append(note)
+        w.memo_strip.open(note["id"])
+        win = w.memo_strip.wins[note["id"]]
+        win.alarm_dialog()
+        w.cal.open_day(w.cal.today)
+        w.open_today()
+        w.root.update()
+        self.assertEqual(win.text_w["fg"], dark.ink)
+        self.assertEqual(w.cal.popup.entry["fg"], dark.ink)
+        self.assertTrue(win._alarm_d.winfo_exists())
+        self.assertEqual(note["color"], "blue")
+        self.assertEqual(m.CAL.COLORS["red"], m.MEMO.POPUP["danger"])
+        self.assertEqual(w.today_win.tree["style"], "Today.WW.Treeview")

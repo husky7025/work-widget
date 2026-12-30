@@ -168,15 +168,12 @@ except (OSError, ValueError):
 STYLE = themes.THEMES[THEME]
 CUSTOM, DARK = THEME != "classic", THEME == "dark"
 PANEL, TILE_BG, EDGE, GREEN, WHITE = STYLE.panel, STYLE.tile, STYLE.edge, STYLE.accent, STYLE.ink
-if CUSTOM:
-    themes.configure_aux(STYLE, MEMO, CAL)
+themes.configure_aux(STYLE, MEMO, CAL)
 SECOND_BG = STYLE.hover if CUSTOM else "#eef6f2"
 SECOND_EDGE = GREEN if CUSTOM else "#a9cdbf"
 BORDER = EDGE if CUSTOM else "#d6d1c6"
 ACTION_INK = PANEL if DARK else "#ffffff"
 POPUP = themes.popup_palette(THEME)
-if MEMO is not None:
-    MEMO.POPUP = POPUP
 
 
 def panel_ink(color):

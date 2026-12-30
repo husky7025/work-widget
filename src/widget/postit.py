@@ -45,6 +45,10 @@ PALETTE = {
 }
 
 
+PAPER_COLORS = {k: dict(v) for k, v in PALETTE.items()}
+SATURDAY = "#235db2"
+
+
 def pal(m):
     return PALETTE.get(m.get("color")) or PALETTE["yellow"]
 
@@ -375,7 +379,7 @@ class MemoStrip(tk.Frame):
         opened = m["id"] in self.wins
         p = pal(m)
         c = tk.Label(self.chips, text=t, bg=p["head"] if opened else p["bg"], fg=INK, font=self.font(8, opened), cursor="hand2",
-                     padx=px(5), pady=px(1), highlightthickness=1, highlightbackground=p["edge"])
+                     padx=px(5), pady=px(1), highlightthickness=1, highlightbackground=ADD_INK if opened else p["edge"])
         c.pack(side="left", padx=(0, px(3)))
         c.bind("<Button-1>", lambda e, k=m["id"]: self.toggle(k))
 
@@ -708,7 +712,7 @@ class MiniCalendar(tk.Frame):
 
     @staticmethod
     def _color(col):
-        return "#c82014" if col == 0 else "#1f5fbf" if col == 6 else INK
+        return POPUP["danger"] if col == 0 else SATURDAY if col == 6 else INK
 
     def show(self, day):
         """day 를 고른 날로 표시하고 그 달을 보여 준다"""
@@ -745,10 +749,10 @@ class MiniCalendar(tk.Frame):
             past = day is not None and day < today
             sel = day is not None and day == self.sel
             mark = sel or day == today                     # 오늘은 초록 테두리, 고른 날은 초록 바탕
-            c.configure(text=str(day.day) if day else "", bg="#00754A" if sel else bg,
-                        fg="#ffffff" if sel else DONE if past else self._color(k % 7), font=self.font(9, mark),
+            c.configure(text=str(day.day) if day else "", bg=POPUP["accent"] if sel else bg,
+                        fg=POPUP["button_ink"] if sel else DONE if past else self._color(k % 7), font=self.font(9, mark),
                         cursor="hand2" if day and not past else "arrow",
-                        highlightbackground="#00754A" if mark else bg)
+                        highlightbackground=POPUP["accent"] if mark else bg)
 
 
 # ── 포스트잇 창 ──
@@ -794,6 +798,8 @@ class PostIt(tk.Toplevel):
         # 맨 위 빈 줄은 «잡는 곳»: 제목칸을 누르지 않고 여기를 끌어 옮긴다
         self.handle = tk.Frame(inner, bg=c["head"], height=px(12), cursor="fleur")
         self.handle.pack(fill="x")
+        self.stripe = tk.Frame(self.handle, height=max(2, px(3)), bg=c["edge"], cursor="fleur")
+        self.stripe.place(relwidth=1)
         self.head = head = tk.Frame(inner, bg=c["head"])
         head.pack(fill="x")
         self.title_e = tk.Entry(head, relief="flat", bd=0, bg=c["head"], fg=INK, font=self.font(9, True), width=6,
@@ -805,18 +811,18 @@ class PostIt(tk.Toplevel):
         for text, cmd, tip in (("✕", self.close, "닫기"), ("🗑", self.delete, "지우기"),
                                ("⏰", self.alarm_dialog, "알림 시각"), ("🎨", self.style_dialog, "색·투명도"),
                                ("", self.switch, "")):
-            b = tk.Label(head, text=text, bg=c["head"], fg="#5c5c5c", font=self.font(9), cursor="hand2", padx=px(3))
+            b = tk.Label(head, text=text, bg=c["head"], fg=POPUP["muted"], font=self.font(9), cursor="hand2", padx=px(3))
             b.pack(side="right", padx=(0, px(5)) if text == "✕" else 0)    # ✕ 는 오른쪽 크기 조절 띠와 떨어뜨린다
             b.bind("<Button-1>", lambda e, c=cmd: c())
             self.btns.append(b)
         self.mode_b = self.btns[-1]
-        self.mode_b.configure(font=self.font(8, True), fg="#00754A")
-        for w in (self.handle, head):
+        self.mode_b.configure(font=self.font(8, True), fg=POPUP["accent"])
+        for w in (self.handle, self.stripe, head):
             w.bind("<ButtonPress-1>", self._drag_start)
             w.bind("<B1-Motion>", self._drag)
             w.bind("<ButtonRelease-1>", lambda e: self.save_pos())
 
-        self.alarm_lb = tk.Label(inner, bg=c["bg"], fg="#c26a00", font=self.font(8), anchor="w", cursor="hand2")
+        self.alarm_lb = tk.Label(inner, bg=c["bg"], fg=POPUP["warning"], font=self.font(8), anchor="w", cursor="hand2")
         self.alarm_lb.bind("<Button-1>", lambda e: self.alarm_dialog())
         self.body = tk.Frame(inner, bg=c["bg"])
         self.body.pack(fill="both", expand=True)
@@ -909,7 +915,7 @@ class PostIt(tk.Toplevel):
         self.__dict__.pop("text_w", None)      # 부서진 글칸을 가리키지 않게
         if self.m.get("kind") == "check":
             self.mode_b.configure(text="메모장")
-            box = tk.Text(self.body, bg=c["bg"], relief="flat", bd=0, cursor="arrow", wrap="none", height=1,
+            box = tk.Text(self.body, bg=c["bg"], fg=INK, selectbackground=ADD_INK, selectforeground=POPUP["button_ink"], relief="flat", bd=0, cursor="arrow", wrap="none", height=1,
                           highlightthickness=0, padx=px(4), pady=px(2))
             box.pack(fill="both", expand=True)
             box.bind("<MouseWheel>", lambda e: box.yview_scroll(-1 if e.delta > 0 else 1, "units"))
@@ -925,7 +931,7 @@ class PostIt(tk.Toplevel):
             self.after(50, lambda: box.winfo_exists() and box.see("end"))
         else:
             self.mode_b.configure(text="체크리스트")
-            t = tk.Text(self.body, bg=c["bg"], relief="flat", bd=0, wrap="word", font=self.font(memo_fs(self.m)), undo=True,
+            t = tk.Text(self.body, bg=c["bg"], fg=INK, selectbackground=ADD_INK, selectforeground=POPUP["button_ink"], relief="flat", bd=0, wrap="word", font=self.font(memo_fs(self.m)), undo=True,
                         highlightthickness=0, padx=px(7), pady=px(5), insertbackground=INK)
             t.pack(fill="both", expand=True)
             t.insert("1.0", self.m.get("text") or "")
@@ -977,7 +983,7 @@ class PostIt(tk.Toplevel):
                       cursor="hand2", wraplength=self._wrap(), justify="left")
         lb.pack(side="left")
         lb.bind("<Button-1>", lambda e: (v.set(not v.get()), self.check(i, v.get())))
-        x = tk.Label(f, text="✕", bg=bg, fg=self.c["edge"], font=self.font(7), cursor="hand2", padx=px(3))
+        x = tk.Label(f, text="✕", bg=bg, fg=MORE_INK, font=self.font(7), cursor="hand2", padx=px(3))
         x.pack(side="left", padx=(px(4), 0))
         x.bind("<Button-1>", lambda e: self.del_item(i))
         return f
@@ -1035,7 +1041,7 @@ class PostIt(tk.Toplevel):
             self.alarm_lb.pack(fill="x", before=self.body)
         else:
             self.alarm_lb.pack_forget()
-        self.btns[2].configure(fg="#c26a00" if dt and not self.m.get("fired") else "#5c5c5c")
+        self.btns[2].configure(fg=POPUP["warning"] if dt and not self.m.get("fired") else POPUP["muted"])
 
     def alarm_dialog(self):
         old = getattr(self, "_alarm_d", None)
@@ -1043,7 +1049,7 @@ class PostIt(tk.Toplevel):
             old.lift()
             return
         px = self.px
-        c = self.c
+        c = POPUP
         d, d_in = card_window(self, px, self.font, "⏰ 메모 알림", c)
         self._alarm_d = d
         dt = alarm_dt(self.m)
@@ -1054,7 +1060,9 @@ class PostIt(tk.Toplevel):
             row = tk.Frame(d_in, bg=c["bg"])
             row.pack(padx=px(12), pady=px(3))
             tk.Label(row, text=label, bg=c["bg"], fg=INK, font=self.font(9, True)).pack(side="left", padx=(0, px(6)))
-            e = tk.Entry(row, font=self.font(11), width=16, justify="center")
+            e = tk.Entry(row, font=self.font(11), width=16, justify="center", bg=c["field"], fg=INK,
+                         insertbackground=INK, relief="flat", highlightthickness=1,
+                         highlightbackground=c["edge"], highlightcolor=ADD_INK)
             e.pack(side="left")
             e.bind("<Button-1>", lambda ev: (d.focus_force(), e.focus_set()), add="+")   # 테두리 없는 창: 누를 때 키보드를 가져온다
             return e
@@ -1068,7 +1076,7 @@ class PostIt(tk.Toplevel):
             preview()
 
         de = field("날짜")
-        tk.Label(d_in, text="직접 적거나(12/5 · 내일) 달력에서 누르세요", bg=c["bg"], fg="#6b6b6b", font=self.font(8)).pack(padx=px(12))
+        tk.Label(d_in, text="직접 적거나(12/5 · 내일) 달력에서 누르세요", bg=c["bg"], fg=MORE_INK, font=self.font(8)).pack(padx=px(12))
         cal = MiniCalendar(d_in, px, self.font, c, picked)
         cal.pack(padx=px(12), pady=(px(2), px(4)))
         te = field("시각")
@@ -1090,7 +1098,7 @@ class PostIt(tk.Toplevel):
 
         def preview():
             t, msg = read()
-            info.configure(text=msg or "→ %s · %s" % (alarm_label(t), remain_label(t)), fg="#c82014" if msg else "#00754A")
+            info.configure(text=msg or "→ %s · %s" % (alarm_label(t), remain_label(t)), fg=c["danger"] if msg else ADD_INK)
 
         def set_to(t):
             put(de, date_label(t.date()))
@@ -1099,7 +1107,7 @@ class PostIt(tk.Toplevel):
             preview()
 
         for lab, mins in (("10분 뒤", 10), ("30분 뒤", 30), ("1시간 뒤", 60)):
-            tk.Button(quick, text=lab, font=self.font(8), relief="groove", bg=c["field"],
+            tk.Button(quick, text=lab, font=self.font(8), **themes.popup_button(c, secondary=True),
                       command=lambda n=mins: set_to(datetime.now() + timedelta(minutes=n))).pack(side="left", padx=px(2))
         info.pack(pady=(px(4), 0))
 
@@ -1127,7 +1135,7 @@ class PostIt(tk.Toplevel):
         def ok(ev=None):
             t, msg = read()
             if t is None:
-                info.configure(text=msg, fg="#c82014")
+                info.configure(text=msg, fg=c["danger"])
                 return
             self.m["alarm"], self.m["fired"] = t.isoformat(timespec="minutes"), False
             done()
@@ -1138,10 +1146,10 @@ class PostIt(tk.Toplevel):
 
         bf = tk.Frame(d_in, bg=c["bg"])
         bf.pack(pady=(px(4), px(10)))
-        tk.Button(bf, text="알림 맞추기", font=self.font(9, True), relief="groove", bg="#00754A", fg="#ffffff", padx=px(8), command=ok).pack(side="left", padx=px(3))
+        tk.Button(bf, text="알림 맞추기", font=self.font(9, True), **themes.popup_button(c), padx=px(8), command=ok).pack(side="left", padx=px(3))
         if on:
-            tk.Button(bf, text="알림 끄기", font=self.font(9), relief="groove", bg=c["field"], padx=px(6), command=off).pack(side="left", padx=px(3))
-        tk.Button(bf, text="취소", font=self.font(9), relief="groove", bg=c["field"], padx=px(6), command=d.destroy).pack(side="left", padx=px(3))
+            tk.Button(bf, text="알림 끄기", font=self.font(9), **themes.popup_button(c, secondary=True), padx=px(6), command=off).pack(side="left", padx=px(3))
+        tk.Button(bf, text="취소", font=self.font(9), **themes.popup_button(c, secondary=True), padx=px(6), command=d.destroy).pack(side="left", padx=px(3))
         for e in (de, te):
             e.bind("<Return>", ok)
         d.bind("<Escape>", lambda ev: d.destroy())
@@ -1158,7 +1166,7 @@ class PostIt(tk.Toplevel):
     def flash(self, n=8):
         if not self.winfo_exists():
             return
-        c = "#f0b429" if n > 0 and n % 2 else self.c["head"]
+        c = themes.mix(self.c["head"], POPUP["warning"], .42) if n > 0 and n % 2 else self.c["head"]
         self.head.configure(bg=c)
         self.handle.configure(bg=c)
         for w in [self.title_e] + self.btns:
@@ -1205,6 +1213,7 @@ class PostIt(tk.Toplevel):
         self.inner.configure(bg=c["bg"])
         self.head.configure(bg=c["head"])
         self.handle.configure(bg=c["head"])
+        self.stripe.configure(bg=c["edge"])
         self.title_e.configure(bg=c["head"])
         for b in self.btns:
             b.configure(bg=c["head"])
@@ -1226,7 +1235,7 @@ class PostIt(tk.Toplevel):
             old.lift()
             return
         px = self.px
-        NB = "#f6f6f6"
+        NB = POPUP["bg"]
         d, d_in = card_window(self, px, self.font, "🎨 메모 꾸미기", NEUTRAL)
         self._style_d = d
         tk.Label(d_in, text="배경색", bg=NB, fg=INK, font=self.font(9, True)).pack(anchor="w", padx=px(12), pady=(px(10), px(4)))
@@ -1244,7 +1253,7 @@ class PostIt(tk.Toplevel):
             self.apply_theme()
             mark()
 
-        for k, p in PALETTE.items():
+        for k, p in PAPER_COLORS.items():
             w = tk.Label(row, text="", bg=p["bg"], width=3, height=1, cursor="hand2", relief="solid", bd=1,
                          highlightthickness=2, highlightbackground=NB)
             w.pack(side="left", padx=px(2), pady=px(2))
@@ -1253,7 +1262,7 @@ class PostIt(tk.Toplevel):
         mark()
         tk.Label(d_in, text="투명도  (오른쪽일수록 비쳐 보여요)", bg=NB, fg=INK, font=self.font(9, True)).pack(anchor="w", padx=px(12), pady=(px(8), 0))
         sc = tk.Scale(d_in, from_=0, to=int(round((1 - ALPHA_MIN) * 100)), orient="horizontal", length=px(220), bg=NB,
-                      highlightthickness=0, troughcolor="#dcdcdc", showvalue=True, resolution=5, font=self.font(8))
+                      highlightthickness=0, fg=INK, activebackground=POPUP["head"], troughcolor=POPUP["edge"], showvalue=True, resolution=5, font=self.font(8))
         sc.set(int(round((1 - memo_alpha(self.m)) * 100)))
         sc.pack(padx=px(12))
 
@@ -1269,11 +1278,11 @@ class PostIt(tk.Toplevel):
         sc.configure(command=set_alpha)
         tk.Label(d_in, text="글씨 크기  (글 위에서 Ctrl+마우스 휠로도 바꿔요)", bg=NB, fg=INK, font=self.font(9, True)).pack(anchor="w", padx=px(12), pady=(px(8), 0))
         fs = self._fs_scale = tk.Scale(d_in, from_=FS_MIN, to=FS_MAX, orient="horizontal", length=px(220), bg=NB, highlightthickness=0,
-                                       troughcolor="#dcdcdc", showvalue=True, resolution=1, font=self.font(8))
+                                       fg=INK, activebackground=POPUP["head"], troughcolor=POPUP["edge"], showvalue=True, resolution=1, font=self.font(8))
         fs.set(memo_fs(self.m))
         fs.pack(padx=px(12))
         fs.configure(command=lambda v: self.set_fs(int(float(v))))
-        tk.Button(d_in, text="닫기", font=self.font(9), relief="groove", padx=px(10), command=d.destroy).pack(pady=(px(4), px(10)))
+        tk.Button(d_in, text="닫기", font=self.font(9), **themes.popup_button(POPUP), padx=px(10), command=d.destroy).pack(pady=(px(4), px(10)))
         card_show(d, px, at=(self.winfo_rootx() + px(10), self.winfo_rooty() + px(30)))
 
     # 옮기기·닫기·지우기

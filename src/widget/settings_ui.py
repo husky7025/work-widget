@@ -10,8 +10,7 @@ def settings_style(top):
     """이 설정 창에서만 쓰는 ttk 스타일. 다른 창의 기본 테마는 그대로 둔다."""
     sty = ttk.Style(top)
     edge = themes.mix(PANEL, WHITE, .19)
-    for element in ("Notebook.client", "Notebook.tab", "Combobox.field", "Combobox.downarrow",
-                    "Vertical.Scrollbar.trough", "Vertical.Scrollbar.thumb"):
+    for element in ("Notebook.client", "Notebook.tab", "Combobox.field", "Combobox.downarrow"):
         if "WW." + element not in sty.element_names():
             sty.element_create("WW." + element, "from", "clam", element)
     sty.layout("WW.TNotebook", [("WW.Notebook.client", {"sticky": "nswe"})])
@@ -34,18 +33,7 @@ def settings_style(top):
                   bordercolor=edge, lightcolor=PANEL, darkcolor=PANEL)
     sty.map("WW.TCombobox", foreground=[("readonly", WHITE)], fieldbackground=[("readonly", PANEL)],
             bordercolor=[("focus", GREEN)], selectbackground=[("focus", GREEN)], selectforeground=[("focus", ACTION_INK)])
-    # Windows 기본 목록 테두리가 빈 영역을 흰색으로 그리지 않도록 한다.
-    if "WW.Treeview.field" not in sty.element_names():
-        sty.element_create("WW.Treeview.field", "from", "default", "Treeview.field")
-    sty.layout("WW.Treeview", [("WW.Treeview.field", {"sticky": "nswe", "children": [
-        ("Treeview.treearea", {"sticky": "nswe"})]})])
-    sty.configure("WW.Treeview", font=F(9), rowheight=max(px(23), tkfont.Font(font=F(9)).metrics("linespace")+4),
-                  background=TILE_BG, fieldbackground=TILE_BG, foreground=WHITE, borderwidth=0)
-    sty.map("WW.Treeview", background=[("selected", GREEN)], foreground=[("selected", ACTION_INK)])
-    sty.layout("WW.Vertical.TScrollbar", [("WW.Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
-        ("WW.Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
-    sty.configure("WW.Vertical.TScrollbar", background=themes.mix(PANEL, GREEN, .48), troughcolor=PANEL,
-                  bordercolor=PANEL, lightcolor=PANEL, darkcolor=PANEL, arrowsize=px(12), gripcount=0)
+    themes.list_style(sty, POPUP, F(9), max(px(23), tkfont.Font(font=F(9)).metrics("linespace")+4), px(12))
 
 
 def settings_section(parent, label):

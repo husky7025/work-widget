@@ -51,20 +51,21 @@ class TodayMixin:
         box = tk.Frame(win, bg=PANEL)
         box.pack(fill="both", expand=True, padx=px(14))
         style = ttk.Style(win)
-        style.configure("Today.Treeview", font=F(10), rowheight=px(29), background=TILE_BG, foreground=WHITE)
-        tree = win.tree = ttk.Treeview(box, show="tree", selectmode="browse", style="Today.Treeview", height=12)
+        themes.list_style(style, POPUP, F(9), max(px(23), tkfont.Font(font=F(9)).metrics("linespace")+4), px(12))
+        style.configure("Today.WW.Treeview", font=F(10), rowheight=px(29))
+        tree = win.tree = ttk.Treeview(box, show="tree", selectmode="browse", style="Today.WW.Treeview", height=12)
         tree.column("#0", width=px(386), minwidth=px(280))
-        scroll = ttk.Scrollbar(box, orient="vertical", command=tree.yview)
+        scroll = ttk.Scrollbar(box, style="WW.Vertical.TScrollbar", orient="vertical", command=tree.yview)
         scroll.pack(side="right", fill="y")
         tree.configure(yscrollcommand=scroll.set)
         tree.pack(fill="both", expand=True)
-        tree.tag_configure("heading", background=STYLE.hover if CUSTOM else "#e6f1ec", foreground=GREEN, font=F(9, True))
-        tree.tag_configure("late", foreground="#b53d30")
-        tree.tag_configure("empty", foreground="#78756e")
+        tree.tag_configure("heading", background=POPUP["head"], foreground=GREEN, font=F(9, True))
+        tree.tag_configure("late", foreground=POPUP["danger"])
+        tree.tag_configure("empty", foreground=STYLE.muted)
         if CAL:
             for key, color in CAL.COLORS.items():
                 tree.tag_configure(key, foreground=color)
-        detail = tk.Label(win, bg=PANEL, fg=panel_ink("#57534c"), font=F(9), anchor="w", justify="left",
+        detail = tk.Label(win, bg=PANEL, fg=STYLE.muted, font=F(9), anchor="w", justify="left",
                           wraplength=px(384), height=2)
         detail.pack(fill="x", padx=px(16), pady=px(6))
         actions = tk.Frame(win, bg=PANEL)
@@ -77,7 +78,8 @@ class TodayMixin:
 
         def selected(_e=None):
             row = selection()
-            done.configure(state="normal" if row and row[3] is not None else "disabled")
+            can_check = row and row[3] is not None
+            done.configure(state="normal" if can_check else "disabled", bg=GREEN if can_check else TILE_BG)
             source.configure(state="normal" if row else "disabled")
             detail.configure(text=row[1] if row else "항목을 두 번 누르면 원본이 열립니다.")
 
@@ -129,8 +131,8 @@ class TodayMixin:
             win.destroy()
 
         def button(text, cmd, primary=False):
-            b = tk.Button(actions, text=text, command=cmd, font=F(9, True), bg=GREEN if primary else TILE_BG,
-                          fg=ACTION_INK if primary else WHITE, relief="groove", padx=px(10))
+            b = tk.Button(actions, text=text, command=cmd, font=F(9, True), **themes.popup_button(POPUP, secondary=not primary),
+                          disabledforeground=STYLE.muted, padx=px(10))
             b.pack(side="left", padx=(0, px(5)))
             return b
 

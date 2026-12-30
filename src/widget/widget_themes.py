@@ -68,24 +68,50 @@ def popup_button(p, warning=False, secondary=False):
                 cursor="hand2", bd=0, pady=4, highlightthickness=0)
 
 
+def list_style(sty, p, font, height, width):
+    for element in ("Vertical.Scrollbar.trough", "Vertical.Scrollbar.thumb"):
+        if "WW." + element not in sty.element_names():
+            sty.element_create("WW." + element, "from", "clam", element)
+    # Windows 기본 목록 테두리가 빈 영역을 흰색으로 그리지 않도록 한다.
+    if "WW.Treeview.field" not in sty.element_names():
+        sty.element_create("WW.Treeview.field", "from", "default", "Treeview.field")
+    sty.layout("WW.Treeview", [("WW.Treeview.field", {"sticky": "nswe", "children": [
+        ("Treeview.treearea", {"sticky": "nswe"})]})])
+    sty.configure("WW.Treeview", font=font, rowheight=height,
+                  background=p["bg"], fieldbackground=p["bg"], foreground=p["ink"], borderwidth=0)
+    sty.map("WW.Treeview", background=[("selected", p["accent"])], foreground=[("selected", p["button_ink"])])
+    sty.layout("WW.Vertical.TScrollbar", [("WW.Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
+        ("WW.Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+    sty.configure("WW.Vertical.TScrollbar", background=mix(p["field"], p["accent"], .48), troughcolor=p["field"],
+                  bordercolor=p["field"], lightcolor=p["field"], darkcolor=p["field"], arrowsize=width, gripcount=0)
+
+
 def configure_aux(theme, memo, cal):
+    key = next(k for k, t in THEMES.items() if t == theme)
+    p = popup_palette(key)
+    dark = key == "dark"
+    saturday = "#8fc5ff" if dark else "#235db2"
     if memo:
-        # 개별 메모 색상은 유지하고 종이와 머리글의 색조만 맞춘다.
+        memo.POPUP = p
         memo.ADD_INK = theme.accent
-        memo.EMPTY_INK = theme.muted
-        memo.MORE_INK = theme.muted
-        wash = "#b7ccdf" if theme is THEMES["dark"] else theme.panel
-        for p in [memo.NEUTRAL, *memo.PALETTE.values()]:
-            for key in ("bg", "head", "edge", "field"):
-                p[key] = mix(p[key], wash, .32 if key == "head" else .19)
-        memo.NEUTRAL.update(bg=wash, head=mix(wash, theme.accent, .14))
+        memo.EMPTY_INK = memo.MORE_INK = theme.muted
+        memo.INK = theme.ink
+        memo.DONE = memo.HINT = theme.muted
+        memo.SATURDAY = saturday
+        memo.NEUTRAL.update(p)
+        # 원래 포스트잇 색에서 매번 계산해 테마 전환을 반복해도 색이 흐려지지 않는다.
+        for name, original in memo.PAPER_COLORS.items():
+            paper = memo.PALETTE[name]
+            paper.update(p)
+            for part, weight in (("bg", .13), ("head", .23), ("field", .07), ("edge", .52)):
+                tint = original["edge"] if dark else original[part]
+                paper[part] = mix(p[part], tint, weight if dark else .78)
     if cal:
-        cal.CARD, cal.EDGE, cal.DAY, cal.GREEN = theme.tile, theme.edge, theme.ink, theme.accent
-        if theme is THEMES["dark"]:
-            cal.SUN, cal.SAT, cal.DIM = "#ff938a", "#82baff", "#99abb9"
-        else:
-            cal.COLORS["green"] = theme.accent
-            cal.LEVELS = tuple((key, label, cal.COLORS[key]) for key, label, _ in cal.LEVELS)
+        cal.CARD, cal.EDGE, cal.DAY, cal.GREEN = theme.tile, p["edge"], theme.ink, theme.accent
+        cal.HEAD, cal.DIM, cal.SAT = p["head"], theme.muted, saturday
+        cal.SUN, cal.ORANGE = p["danger"], "#ffbc65" if dark else "#af5500"
+        cal.COLORS.update(green=theme.accent, orange=cal.ORANGE, red=cal.SUN)
+        cal.LEVELS = tuple((k, label, cal.COLORS[k]) for k, label, _ in cal.LEVELS)
 
 
 def clock_table(ink, top, bottom, line, bg, second):

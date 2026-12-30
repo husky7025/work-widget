@@ -9,7 +9,7 @@ import tkinter as tk
 import uuid
 from datetime import date, timedelta
 
-from postit import INK, NEUTRAL, alarm_dt, ask_yesno, card_show, card_window, date_label, memo_name, screen_area
+from postit import NEUTRAL, alarm_dt, ask_yesno, card_show, card_window, date_label, memo_name, screen_area
 
 # 100% 크기 기준 높이 (그릴 때 px() 를 거친다)
 HEAD_H, DOW_H, ROW_H, FOOT_H = 22, 18, 30, 6     # 머리줄 · 요일 줄 · 주 한 줄 · 아래 여백
@@ -23,6 +23,7 @@ RECHECK_MS = (50, 200, 500)     # 날짜 창을 올린 뒤 몇 ms 에 자리를 
 
 CARD, EDGE = "#ffffff", "#e4e0d8"                                # 위젯 타일과 같은 바탕·테두리
 SUN, SAT, DAY, GREEN = "#c82014", "#1f5fbf", "#212121", "#00754A"
+HEAD = "#e0eee6"
 ORANGE = "#e8710a"
 LEVELS = (("green", "보통", GREEN), ("orange", "중간", ORANGE), ("red", "높음", SUN))   # 중요도: 낮은 것부터
 COLORS = {key: color for key, _, color in LEVELS}
@@ -260,11 +261,14 @@ class CalStrip(tk.Frame):
             c.configure(height=h)
         c.delete("all")
         c.create_rectangle(0, 0, self.cal_w - 1, h - 1, fill=CARD, outline=EDGE)
+        bottom = min(h - 2, px(HEAD_H))
+        c.create_rectangle(1, 1, self.cal_w - 2, bottom, fill=HEAD, outline="")
+        c.create_line(1, bottom, self.cal_w - 2, bottom, fill=EDGE)
         y = px(HEAD_H) // 2
-        c.create_text(px(ARROW_W) // 2, y, text="◀", fill=DAY, font=self.font(9))
-        c.create_text(self.cal_w - px(ARROW_W) // 2, y, text="▶", fill=DAY, font=self.font(9))
+        c.create_text(px(ARROW_W) // 2, y, text="◀", fill=GREEN, font=self.font(9))
+        c.create_text(self.cal_w - px(ARROW_W) // 2, y, text="▶", fill=GREEN, font=self.font(9))
         shown = week_of(self.week)[3] if self.level == 1 else self.month  # 한 줄일 때는 그 주 한가운데 날의 달
-        c.create_text(self.cal_w // 2, y, text="%d년 %d월" % (shown.year, shown.month), fill=DAY,
+        c.create_text(self.cal_w // 2, y, text="%d년 %d월" % (shown.year, shown.month), fill=GREEN,
                       font=self.font(9, True), tags="title")
         mid = self.cal_w - px(ARROW_W) - px(FOLD_X)
         for text, x, on, tag in (("▴", mid - px(FOLD_GAP), self.level < 2, "fold-up"),      # 접기 · 펼치기 단추
@@ -281,9 +285,9 @@ class CalStrip(tk.Frame):
                     continue
                 x, y = self._col_x(col), self._row_y(row)
                 today = day == self.today
-                if today:                                          # 오늘은 초록 테두리
+                if today:
                     half_w, half_h = px(14), px(ROW_H) // 2 - 1
-                    c.create_rectangle(x - half_w, y - half_h, x + half_w, y + half_h, outline=GREEN,
+                    c.create_rectangle(x - half_w, y - half_h, x + half_w, y + half_h, fill=HEAD, outline=GREEN,
                                        width=max(1, px(1)), tags="today")
                 other = self.level == 1 and day.month != shown.month    # 한 줄일 때 이웃 달의 날짜는 흐리게
                 c.create_text(x, y - px(5), text=str(day.day), fill=DIM if other else _day_color(col),
@@ -396,12 +400,14 @@ class CalStrip(tk.Frame):
             w.bind("<ButtonPress-1>", lambda e: setattr(d, "by_hand", True), add="+")
         d.box = tk.Frame(inner, bg=bg)                     # 일정·메모 줄이 들어가는 자리
         d.box.pack(fill="x", padx=px(10), pady=(px(6), 0))
-        d.entry = tk.Entry(inner, font=self.font(10), width=28)
-        d.entry.pack(fill="x", padx=px(10), pady=(px(6), 0))
+        d.entry = tk.Entry(inner, font=self.font(10), width=28, bg=NEUTRAL["field"], fg=DAY,
+                           insertbackground=DAY, relief="flat", highlightthickness=1,
+                           highlightbackground=EDGE, highlightcolor=GREEN)
+        d.entry.pack(fill="x", ipady=px(3), padx=px(10), pady=(px(6), 0))
         d.wrap = d.entry.winfo_reqwidth() - px(10)         # 줄과 안내 글은 입력 칸 너비 안에서 접어 창 너비를 지킨다
         row = tk.Frame(inner, bg=bg)                       # 중요도 색 고르기
         row.pack(anchor="w", padx=px(10), pady=(px(6), 0))
-        tk.Label(row, text="중요도", bg=bg, fg=INK, font=self.font(8)).pack(side="left", padx=(0, px(4)))
+        tk.Label(row, text="중요도", bg=bg, fg=DAY, font=self.font(8)).pack(side="left", padx=(0, px(4)))
         d.color, d.chips = NORMAL, {}
         for key, name, color in LEVELS:
             chip = tk.Label(row, text="● " + name, bg=bg, fg=color, font=self.font(9), cursor="hand2",
@@ -427,7 +433,7 @@ class CalStrip(tk.Frame):
         for key, chip in d.chips.items():
             on = key == d.color
             edge = COLORS[key] if on else NEUTRAL["bg"]
-            chip.configure(highlightbackground=edge, highlightcolor=edge, bg="#ffffff" if on else NEUTRAL["bg"])
+            chip.configure(highlightbackground=edge, highlightcolor=edge, bg=HEAD if on else NEUTRAL["bg"])
 
     def pick_color(self, key):
         """새로 넣거나 고치는 일정의 색. 저장은 Enter 때."""
@@ -445,7 +451,7 @@ class CalStrip(tk.Frame):
             w.destroy()
         d.box.configure(height=1)                          # 줄이 하나도 없으면 Tk 가 높이를 스스로 줄이지 않는다
 
-        def line(master, text, click, side="top", fg=INK, wrap=d.wrap, expand=True):
+        def line(master, text, click, side="top", fg=DAY, wrap=d.wrap, expand=True):
             lb = tk.Label(master, text=text, bg=bg, fg=fg, font=self.font(9), cursor="hand2", justify="left",
                           anchor="nw", wraplength=wrap, pady=px(1))
             lb.pack(side=side, fill="x", anchor="n", expand=expand and side == "left")
@@ -456,7 +462,7 @@ class CalStrip(tk.Frame):
             row = tk.Frame(d.box, bg=bg)
             row.pack(fill="x")
             # ✕ 를 먼저 붙여야 긴 글에 밀리지 않는다
-            x = line(row, "✕", lambda k=ev["id"]: self.ask_delete(k), side="right", fg="#5c5c5c")
+            x = line(row, "✕", lambda k=ev["id"]: self.ask_delete(k), side="right", fg=DIM)
             dot = line(row, "●", lambda k=ev["id"]: self.begin_edit(k), side="left",
                        fg=COLORS[level_of(ev.get("color"))], expand=False)
             line(row, ev["text"], lambda k=ev["id"]: self.begin_edit(k), side="left",
@@ -501,7 +507,7 @@ class CalStrip(tk.Frame):
     def _say(self, error=None):
         """입력 칸 아래 글: 오류가 없으면 쓰는 법"""
         hint = EDIT_HINT if self.popup.editing else ENTRY_HINT
-        self.popup.msg.configure(text=error or hint, fg=SUN if error else "#6b6b6b")
+        self.popup.msg.configure(text=error or hint, fg=SUN if error else DIM)
         self._keep_on_screen()                             # 오류 안내는 두 줄이라 창이 자란다
 
     def _put_entry(self, text="", editing=None, color=NORMAL):
