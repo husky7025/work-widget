@@ -20,6 +20,7 @@ import argparse
 import hashlib
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -585,6 +586,9 @@ def _run(args):
 
 def publish(notes):
     seed = load_seed()
+    listed = runpy.run_path(str(SRC / "widget" / "whatsnew_ui.py"))["WHATSNEW"]
+    if not listed or listed[0][0] != VERSION:
+        sys.exit("X src/widget/whatsnew_ui.py 의 WHATSNEW 맨 위에 v%s 의 바뀐 점을 적어 주세요" % VERSION)
     if not PUBKEY_FILE.exists():
         sys.exit("X signing_public_key.txt 가 없습니다")
     st = _run(["git", "status", "--porcelain"])

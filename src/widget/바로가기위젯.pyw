@@ -952,10 +952,12 @@ TileOrderMixin = load_part("tile_order.py", "TileOrderMixin")
 BackupMixin = load_part("backup_ui.py", "BackupMixin")
 TodayMixin = load_part("today_ui.py", "TodayMixin")
 ConnectMixin = load_part("connect_ui.py", "ConnectMixin")
+WhatsNewMixin = load_part("whatsnew_ui.py", "WhatsNewMixin")
 
 
-class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin, ConnectMixin):
+class Widget(SettingsMixin, PickerMixin, TileOrderMixin, BackupMixin, TodayMixin, ConnectMixin, WhatsNewMixin):
     def __init__(self):
+        self.fresh_install = not K.STATE.exists()     # 처음 설치 — 새 소식 창을 띄우지 않는다
         st = K.load_state()
         self.root = tk.Tk()
         if MEMO:
@@ -3503,8 +3505,8 @@ if failed:
         if UPD is not None:
             self.root.after(120_000, self.update_loop)
             v = UPD.just_updated(KIT)
-            if v:
-                self.root.after(1500, lambda: self.upd_popup("🎉 업데이트 완료", "새 버전 v%s 로 바뀌었어요" % v, "#00754A", 5000))
+            if hasattr(self, "whatsnew_check"):
+                self.root.after(1500, lambda: self.whatsnew_check(v))
             back = KIT / ".work_widget_recovered"         # 켤 때 끊긴 업데이트를 되돌렸으면 한 번 알린다
             try:
                 msg = back.read_text(encoding="utf-8").strip()

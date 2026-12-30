@@ -252,6 +252,8 @@ class SettingsMixin:
             br = tk.Frame(c, bg=PANEL)
             br.pack(fill="x", pady=(0, px(4)))
             button(br, "사용설명서", self.open_guide)
+            if hasattr(self, "show_whatsnew"):
+                button(br, "새로워진 점", self.show_whatsnew)
             c = row(f, "업데이트")
             br = tk.Frame(c, bg=PANEL)
             br.pack(fill="x")
