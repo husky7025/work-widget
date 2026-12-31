@@ -144,8 +144,8 @@ $tm.Add_Tick({
       $script:val = 100; $pct.Text = "100%"; $bar.Invalidate()
       Set-Rows 0 $true
       $t.Text = "설치가 끝났어요!"; $t.ForeColor = [Drawing.Color]::FromArgb(22, 163, 74)
-      $s.Text = "곧 «설정 창»이 떠요.`n지역 선택 → 인증서 암호 입력 → [저장하고 위젯 켜기]"
-      $n.Text = "암호를 칠 때 글자가 안 보여도 정상이에요. 이 창은 닫아도 됩니다."
+      $s.Text = "곧 «설정 창»이 떠요.`n지역·인증서 확인 → [저장하고 위젯 켜기]"
+      $n.Text = "암호 자동 입력은 선택(기본 끔)이에요. 이 창은 닫아도 됩니다."
     } else {
       $script:barColor = [Drawing.Color]::FromArgb(220, 38, 38); $pct.ForeColor = $script:barColor; $bar.Invalidate()
       $t.Text = "설치가 끝나지 않았어요"; $t.ForeColor = $script:barColor

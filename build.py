@@ -80,7 +80,7 @@ PW_CHECK_NEW = '''    saved_pw = False
         try:
             pw_box.append(bool(old.get("cert_name") and keyring.get_password(teacher_config.KEYRING_SERVICE, old["cert_name"])))
         except Exception:
-            pw_box.append(False)
+            pw_box.append(None)          # 못 읽음 — 이때는 저장된 암호를 지우지 않는다
 
     import threading
     threading.Thread(target=_pw_bg, daemon=True).start()
@@ -90,8 +90,11 @@ PW_CHECK_NEW = '''    saved_pw = False
         if not pw_box:
             root.after(60, _pw_poll)
             return
-        saved_pw = pw_box[0]
+        saved_pw = bool(pw_box[0])
+        auto_box.config(state="normal")
         if saved_pw:
+            auto.set(True)
+            pw.config(state="normal")
             pw_hint.config(text="이미 저장돼 있어요 — 바꿀 때만 넣으세요")
 
     root.after(60, _pw_poll)
@@ -213,7 +216,79 @@ def save_state(**kw):
             pass
 '''
 
+# 인증서 암호 자동 입력은 선택 기능 (v0.25.0) — «저장된 암호가 있으면 켬, 없으면 끔». 끔이면 로그인 창까지만 열고 선생님 손 입력을 기다린다.
+FORGET_PW = '''def forget_password(*names):
+    """자동 입력을 끌 때 저장해 둔 인증서 암호를 지운다. 지워지지 않고 남으면 오류를 낸다."""
+    for name in {n for n in names if n}:
+        if keyring.get_password(teacher_config.KEYRING_SERVICE, name):
+            keyring.delete_password(teacher_config.KEYRING_SERVICE, name)
+        if keyring.get_password(teacher_config.KEYRING_SERVICE, name):
+            raise RuntimeError("저장된 암호를 지우지 못했어요")
+
+
+def save_settings('''
+# 처음 설치 창의 선택 칸
+AUTO_PW_BOX = '''    pw.grid(row=r, column=1, sticky="w", **pad)
+
+    r += 2
+    auto = tk.BooleanVar(root, value=False)
+
+    def on_auto():
+        if auto.get() and not messagebox.askyesno("암호 자동 입력 켜기", AUTO_WARN + "\\n\\n그래도 켤까요?", parent=root, icon="warning", default="no"):
+            auto.set(False)
+        pw.config(state="normal" if auto.get() else "disabled")
+
+    auto_box = tk.Checkbutton(root, text="인증서 암호 자동 입력 켜기 (선택 · 기본은 끔)", variable=auto, command=on_auto,
+                              font=FONT, fg=INK, bg="white", activebackground="white", state="disabled")
+    auto_box.grid(row=r, column=0, columnspan=2, sticky="w", padx=14)
+    tk.Label(root, text="끄면 로그인 창까지만 열어 드리고, 암호는 직접 넣어요.\\n⚠ " + AUTO_WARN, font=("맑은 고딕", 9), fg=RED,
+             bg="white", justify="left", wraplength=460).grid(row=r + 1, column=0, columnspan=2, sticky="w", padx=18)
+    pw.config(state="disabled")
+'''
+
 PATCHES = {
+    # 나이스: 인증서까지 고른 뒤 암호 칸 앞에서 멈추고 손 로그인을 기다린다
+    "neis_session.py": [
+        ('MANUAL_WAIT_MIN = 5\n', 'MANUAL_WAIT_MIN = 4\n'),
+        ('''    """인증서 로그인 버튼 → 인증서 고르기 → 암호. 막히면 LoginBlocked (메시지에 암호는 절대 없다)."""
+    if pw not in _SECRETS:''', '''    """인증서 로그인 버튼 → 인증서 고르기 → 암호. 막히면 LoginBlocked (메시지에 암호는 절대 없다)."""
+    if pw and pw not in _SECRETS:'''),
+        ('''        await page.wait_for_timeout(400)
+        await pwd.fill(pw)
+''', '''        await page.wait_for_timeout(400)
+        if not pw:
+            raise LoginBlocked("인증서 암호를 로그인 창에 직접 입력해 주세요 (자동 입력 꺼짐)")
+        await pwd.fill(pw)
+'''),
+        ('''    except Exception:
+        # ⚠️ playwright 의 fill''', '''    except LoginBlocked:
+        raise
+    except Exception:
+        # ⚠️ playwright 의 fill'''),
+        ('''async def login(page, cfg, pw):
+    if pw not in _SECRETS:''', '''async def login(page, cfg, pw):
+    if pw and pw not in _SECRETS:'''),
+    ],
+    # 업무포털·에듀파인: 같은 방식
+    "edufine_common.py": [
+        ('''    page.wait_for_timeout(400)
+    pwd.fill(cert_pw)
+''', '''    page.wait_for_timeout(400)
+    if not cert_pw:
+        log("⏸  인증서 암호를 로그인 창에 직접 입력해 주세요 (자동 입력 꺼짐)")
+        end = time.time() + min(MANUAL_WAIT_MIN, 4) * 60
+        while time.time() < end:
+            try:
+                if "bpm_man_mn00_001" in page.url:
+                    log("✅ 로그인 확인 — 이어서 진행합니다")
+                    return
+                page.wait_for_timeout(1000)
+            except Exception:
+                raise SystemExit("크롬 창이 닫혔습니다. 다시 실행해 주세요.")
+        raise SystemExit("%d분 안에 로그인이 안 됐습니다. 다시 눌러 주세요." % min(MANUAL_WAIT_MIN, 4))
+    pwd.fill(cert_pw)
+'''),
+    ],
     # 설정에 지역이 아직 없을 때 쓰는 기본 나이스 주소 — 서울(sen) 대신 대전(dje)
     "teacher_config.py": [
         ('"neis_url": "https://sen.neis.go.kr/jsp/main.jsp"', '"neis_url": "https://dje.neis.go.kr/jsp/main.jsp"'),
@@ -254,7 +329,22 @@ PATCHES = {
         ('    saved_pw = bool(old.get("cert_name") and keyring.get_password(teacher_config.KEYRING_SERVICE, old["cert_name"]))\n'
          '    label(r, "③ 인증서 암호", "이미 저장돼 있어요 — 바꿀 때만 넣으세요" if saved_pw else "나이스 로그인할 때 넣는 그 암호")\n',
          PW_CHECK_NEW),
-        ('    (pw if not saved_pw else region).focus_set()\n', '    pw.focus_set()\n'),
+        ('    (pw if not saved_pw else region).focus_set()\n', '    region.focus_set()\n'),
+        # 암호 자동 입력은 선택 — 저장돼 있던 분은 켠 상태, 새 설치는 끔
+        ('from tkinter import ttk\n', 'from tkinter import messagebox, ttk\n\nAUTO_WARN = "켜면 나이스 정보보안 공지(인증 정보 자동 입력·저장 금지)에 어긋납니다."\n'),
+        ('    pw.grid(row=r, column=1, sticky="w", **pad)\n', AUTO_PW_BOX),
+        ('        if not p and not (saved_pw and name == old.get("cert_name")):\n',
+         '        if not pw_box:\n'
+         '            return msg.config(text="저장된 설정을 확인하는 중이에요. 잠깐 뒤에 다시 눌러 주세요.", fg=RED)\n'
+         '        if not auto.get():\n'
+         '            p = ""\n'
+         '        elif not p and not (saved_pw and name == old.get("cert_name")):\n'),
+        ('            S.save_settings(url, name, p, t1, t2, phone.get().strip())\n',
+         '            if pw_box[0] is not None and not auto.get():\n'
+         '                S.forget_password(old.get("cert_name"), name)\n'
+         '            S.save_settings(url, name, p, t1, t2, phone.get().strip())\n'
+         '            if auto.get() and old.get("cert_name") not in (None, "", name):\n'
+         '                S.forget_password(old["cert_name"])\n'),
         # 입력 중인 한글이 칸 글씨와 다른 크기로 뜨지 않게 (위젯과 같은 처리)
         ('    root.mainloop()\n',
          '    try:\n        import postit\n        postit.ime_bind(root)\n    except Exception:\n        pass\n    root.mainloop()\n'),
@@ -264,6 +354,18 @@ PATCHES = {
         ('(서울이면 그냥 Enter. 아니면', '(대전이면 그냥 Enter. 아니면'),
         ('이름(예: 경기)으로 다시', '이름(예: 서울)으로 다시'),
         ('import keyring  # noqa: E402\n', KR_LAZY),
+        ('def save_settings(', FORGET_PW),
+        ('    pw = teacher_config.secret_input("인증서 암호: ")\n',
+         '    print("   자동 입력은 선택입니다. 비워 두고 Enter 하면 저장하지 않습니다.")\n'
+         '    print("   ⚠ 암호를 넣으면 나이스 정보보안 공지(인증 정보 자동 입력·저장 금지)에 어긋납니다.")\n'
+         '    pw = teacher_config.secret_input("인증서 암호: ")\n'),
+        ('    print("   인증서 암호   Windows 자격 증명 관리자에 저장됨 (파일엔 없음)")\n',
+         '    print("   인증서 암호   " + ("Windows 자격 증명 관리자에 저장됨 (파일엔 없음)" if pw else "이번에 저장하지 않음"))\n'),
+        ('''    if not pw:
+        print("❌ 암호가 비어 있습니다.")
+        sys.exit(1)
+''', '''    # 비워 두면 암호를 저장하지 않는다 (자동 입력 끔 — 이미 저장된 값은 그대로)
+'''),
         ('"나이스 에듀파인 바로가기.lnk"', '"업무위젯.lnk"'),
         ('% (lnk, pyw, target, HERE, pyw))', '% (lnk, pyw, target, HERE, HERE / "업무위젯.ico"))'),
         ('old.get("work_start", "08:40")', 'old.get("work_start", "08:00")'),
@@ -335,6 +437,12 @@ def build(*args, **kwargs):
     # 위젯용 크롬을 평소 크롬과 한눈에 구별되게 — 초록색 테마 + 작업표시줄 창 이름 «업무용 크롬 (위젯)»
     # (평소 크롬은 원격 조종을 막으므로 위젯은 따로 된 크롬을 쓴다. 색은 선생님이 직접 바꾼 적이 없을 때만 넣는다)
     "widget/바로가기_엔진.py": [
+        # 암호가 저장돼 있지 않으면(자동 입력 끔) 멈추지 않고 빈 값을 돌려준다
+        ('''    if not pw:
+        raise RuntimeError("'%s' 인증서 암호가 저장돼 있지 않아요 — «인증서 설정»을 다시 해 주세요" % name)
+    return cfg, pw
+''', '''    return cfg, pw or ""          # 빈 값 = 자동 입력 끔 (로그인 창에서 선생님이 직접 넣는다)
+'''),
         ('''        d.setdefault("browser", {}).setdefault("window_placement", {})["maximized"] = False
 ''', '''        d.setdefault("browser", {}).setdefault("window_placement", {})["maximized"] = False
         th = d["browser"].setdefault("theme", {})

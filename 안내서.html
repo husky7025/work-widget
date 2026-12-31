@@ -151,7 +151,7 @@ th{background:#f9fafb}
 <div class="steps">
   <div class="st"><div class="ic">🗜️</div><span class="sn">1</span><p>받은 압축 파일을<br><b>오른쪽 클릭 → 모두 풀기</b></p></div>
   <div class="st"><div class="ic">🖱️</div><span class="sn">2</span><p><code>install_widget.cmd</code><br><b>더블클릭</b> 후 기다리기</p></div>
-  <div class="st"><div class="ic">🔑</div><span class="sn">3</span><p>설정 창에서 지역 고르고<br><b>인증서 암호</b> 입력 → 저장</p></div>
+  <div class="st"><div class="ic">🔑</div><span class="sn">3</span><p>설정 창에서 지역·인증서<br>고르고 <b>저장</b></p></div>
 </div>
 <p style="text-align:center;font-size:16px;margin:14px 0 0">위젯이 뜨면 <b>«1. 업무포털»</b>을 눌러 보세요. <b>15~35초 뒤 업무포털 메인</b>이 보이면 성공!</p>
 
@@ -159,7 +159,7 @@ th{background:#f9fafb}
 <div class="tips">
   <div class="tip"><div class="ic">🟢</div><h3>초록 크롬 = 업무용</h3><p>위젯은 창 위쪽이 초록색인 <b>업무용 크롬</b>을 따로 띄워요. 업무는 여기서, 일반 인터넷은 평소 크롬에서.</p></div>
   <div class="tip y"><div class="ic">✋</div><h3>로그인 중엔 손 떼기</h3><p>크롬이 혼자 로그인하는 동안 창을 만지면 중간에 멈춰요. 잠깐만 기다려 주세요.</p></div>
-  <div class="tip r"><div class="ic">🔒</div><h3>화면을 열고 칸만 채워 줘요</h3><p>승인요청·결재·저장은 하지 않아요. 인증서 암호는 <b>이 PC에만</b> 저장되고 밖으로 보내지 않아요.</p></div>
+  <div class="tip r"><div class="ic">🔒</div><h3>화면을 열고 칸만 채워 줘요</h3><p>승인요청·결재·저장은 하지 않아요. 암호 자동 입력은 <b>원할 때만</b> 켜요(기본은 끔).</p></div>
 </div>
 
 <h2>막히면</h2>
@@ -191,7 +191,7 @@ th{background:#f9fafb}
 <li>풀린 폴더에서 <b><code>install_widget.cmd</code></b>를 <b>더블클릭</b>합니다.
 <ul><li>«게시자를 확인하지 못했습니다» 창 → <b>[실행]</b></li><li>파란 «Windows의 PC 보호» 창 → <b>추가 정보</b> → <b>[실행]</b></li></ul></li>
 <li>«업무 위젯을 설치하고 있어요» 창이 뜹니다. <b>닫지 말고 기다리세요.</b> 멈춘 것처럼 보여도 정상이에요.</li>
-<li>마지막에 <b>설정 창</b>이 뜹니다. 지역을 고르고, 인증서 이름을 확인하고(자동으로 채워져요), <b>인증서 암호</b>를 입력합니다 (<b>글자가 안 보이는 게 정상</b>). 연락처는 넣어도 되고 비워도 돼요. <b>[저장하고 위젯 켜기]</b>.</li>
+<li>마지막에 <b>설정 창</b>이 뜹니다. 지역을 고르고, 인증서 이름을 확인하고(자동으로 채워져요), <b>암호 자동 입력</b>은 기본이 꺼짐이에요(로그인할 때 직접 입력). 연락처는 넣어도 되고 비워도 돼요. <b>[저장하고 위젯 켜기]</b>.</li>
 </ol>
 <div class="ok">위젯이 뜨면 끝! 바탕화면에 «업무위젯»이 생겨요. 다음부터는 그걸 더블클릭하세요.</div>
 <div class="bad">클로드 앱 안에서 설치하지 마세요. 탐색기에서 더블클릭해서 설치해야 설정이 제대로 저장돼요.</div>
@@ -199,7 +199,9 @@ th{background:#f9fafb}
 
 <details><summary>🔒 안심하고 쓰세요 (암호·보안)</summary><div class="body">
 <ul>
-<li>인증서 암호는 <b>이 PC의 «Windows 자격 증명 관리자»에만 저장</b>돼요. 만든 사람이나 다른 서버로 <b>보내지 않고</b>, 로그인할 때 대신 입력하는 데만 써요.</li>
+<li>암호 자동 입력은 <b>선택 기능(기본은 끔)</b>이에요. 끄면 로그인 창까지만 열고 암호는 직접 넣어요.</li>
+<li>⚠️ <b>켜면 나이스 정보보안 공지(인증 정보 자동 입력·저장 금지)에 어긋납니다.</b></li>
+<li>켠 경우에만 <b>이 PC의 «Windows 자격 증명 관리자»</b>에 저장하고 밖으로 보내지 않아요. ⚙ → 환경설정에서 끄면 바로 지워져요.</li>
 <li>위젯은 화면을 <b>«열기만»</b> 해요. 결재·상신·저장 버튼은 누르지 않아요.</li>
 <li>업데이트는 <b>전자서명을 확인한 뒤에만</b> 설치돼서, 가짜 업데이트는 깔리지 않아요.</li>
 <li>외부에서 이 PC로 들어오는 통로를 열지 않아요. 자리 비울 땐 <b>⊞+L</b>로 화면 잠금!</li>
@@ -319,6 +321,7 @@ th{background:#f9fafb}
 <details><summary>🛠️ 안 될 때</summary><div class="body">
 <table>
 <tr><th style="width:36%">이럴 때</th><th>이렇게 하세요</th></tr>
+<tr><td>«암호를 직접 입력해 주세요»</td><td>자동 입력이 꺼진 상태예요. 열린 로그인 창에 암호를 넣으면 이어서 진행해요.</td></tr>
 <tr><td>«암호를 넣었지만 로그인이 안 됐습니다»</td><td>암호가 틀렸을 수 있어요. <span class="path">⚙ → 환경설정</span>에서 암호를 다시 저장하세요. <b>틀린 채로 여러 번 누르면 인증서가 잠길 수 있어요.</b></td></tr>
 <tr><td>«먼저 ⚙ → 환경설정 (지역·인증서·암호)»</td><td><span class="path">⚙ → 환경설정</span>에서 설정을 다시 하세요.</td></tr>
 <tr><td>로그인·인증서 창이 안 뜸</td><td>나이스 인증서 프로그램이 돌고 있는지 확인하고, 컴퓨터를 다시 켜 보세요.</td></tr>

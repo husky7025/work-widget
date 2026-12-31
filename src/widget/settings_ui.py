@@ -516,8 +516,9 @@ class SettingsMixin:
         import 바로가기_설정 as S
         old = S.load_old()
         names = gpki_names()
-        saved = {"pw": False}
-        tk.Label(f, text="🔒 인증서 암호는 이 PC의 «Windows 자격 증명 관리자»에만 저장돼요. 다른 서버로 보내지 않아요.",
+        saved = {"pw": False, "read": None}          # read: None 확인 중 · True 읽음 · False 못 읽음
+        warn = "켜면 나이스 정보보안 공지(인증 정보 자동 입력·저장 금지)에 어긋납니다."
+        tk.Label(f, text="🔒 암호 자동 입력은 선택 기능이에요. 켠 경우에만 이 PC의 «Windows 자격 증명 관리자»에 저장하고, 다른 서버로 보내지 않아요.",
                  bg=PANEL, fg=panel_ink("#166534"), font=F(9), anchor="w", justify="left", wraplength=px(560)).pack(fill="x", padx=px(14), pady=(px(10), 0))
 
         def line(label):
@@ -542,10 +543,22 @@ class SettingsMixin:
         cert.set(old.get("cert_name") or (names[0] if names else ""))
         cert.pack(anchor="w")
         sub_hint(box, "이 PC에서 찾은 인증서예요" if names else "⚠ 이 PC에서 교육행정 인증서를 못 찾았어요 (C:\\GPKI)")
-        box = line("인증서 암호")
-        pw = tk.Entry(box, show="●", width=24, font=F(10), relief="solid", bd=1)
+        box = line("암호 자동 입력")
+        auto = tk.BooleanVar(f, value=False)
+
+        def on_auto():
+            if auto.get() and not self.ask("암호 자동 입력 켜기", warn + "\n\n그래도 켤까요?",
+                                           parent=self.settings_win, yes="켜기", no="취소"):
+                auto.set(False)
+            pw.configure(state="normal" if auto.get() else "disabled")
+
+        auto_box = tk.Checkbutton(box, text="켜기 (선택 · 기본은 끔)", variable=auto, command=on_auto, font=F(10), state="disabled",
+                                  bg=PANEL, fg=panel_ink("#1f2937"), activebackground=PANEL, selectcolor=PANEL)
+        auto_box.pack(anchor="w")
+        sub_hint(box, "끄면 로그인 창까지만 열어 드리고, 암호는 직접 넣어요. ⚠ " + warn)
+        pw = tk.Entry(box, show="●", width=24, font=F(10), relief="solid", bd=1, state="disabled")
         pw.pack(anchor="w")
-        pw_hint = sub_hint(box, "나이스 로그인할 때 넣는 그 암호")
+        pw_hint = sub_hint(box, "자동 입력을 켤 때만 넣으세요")
         box = line("연락처 (선택)")
         phone = tk.Entry(box, width=20, font=F(10), relief="solid", bd=1)
         phone.insert(0, old.get("contact", ""))
@@ -559,17 +572,24 @@ class SettingsMixin:
         def bg_check():                                    # 저장된 암호가 있는지는 뒤에서 확인한다 (읽는 데 1초쯤)
             try:
                 import keyring
-                ok = bool(old.get("cert_name") and keyring.get_password(teacher_config.KEYRING_SERVICE, old["cert_name"]))
+                saved["pw"] = bool(old.get("cert_name") and keyring.get_password(teacher_config.KEYRING_SERVICE, old["cert_name"]))
+                saved["read"] = True
             except Exception:
-                ok = False
-            saved["pw"] = ok
-            if ok:
-                try:
-                    pw_hint.after(0, lambda: pw_hint.configure(text="이미 저장돼 있어요 — 바꿀 때만 넣으세요"))
-                except Exception:
-                    pass
+                saved["read"] = False
+
+        def show_saved():                                  # 화면은 주 스레드에서만 바꾼다
+            if not auto_box.winfo_exists():
+                return
+            if saved["read"] is None:
+                return f.after(60, show_saved)
+            auto_box.configure(state="normal")
+            if saved["pw"]:                                # 이미 저장해 쓰던 분은 켠 상태 그대로
+                auto.set(True)
+                pw.configure(state="normal")
+                pw_hint.configure(text="이미 저장돼 있어요 — 바꿀 때만 넣으세요")
 
         threading.Thread(target=bg_check, daemon=True).start()
+        f.after(60, show_saved)
 
         def keep(v, d):
             return v if re.fullmatch(r"\d{1,2}:\d{2}", str(v or "")) else d
@@ -578,23 +598,37 @@ class SettingsMixin:
             name, p = cert.get().strip(), pw.get()
             if not name:
                 return self.settings_note("인증서 이름을 넣어 주세요. 나이스 로그인 창에 뜨는 이름이에요.", "#c82014")
-            if not p and not (saved["pw"] and name == old.get("cert_name")):
-                return self.settings_note("인증서 암호를 넣어 주세요.", "#c82014")
+            if saved["read"] is None:
+                return self.settings_note("저장된 설정을 확인하는 중이에요. 잠깐 뒤에 다시 눌러 주세요.", "#c82014")
+            if not auto.get():
+                p = ""
+            elif not p and not (saved["pw"] and name == old.get("cert_name")):
+                return self.settings_note("자동 입력을 켜려면 인증서 암호를 넣어 주세요.", "#c82014")
             url = "https://%s.neis.go.kr/jsp/main.jsp" % REGION_CODES[region.get()]
             try:
                 import keyring  # noqa: F401  (set_password 를 쓰기 전에 읽어 둔다)
+                if saved["read"] and not auto.get():        # 끄면 저장해 둔 암호를 바로 지운다 (못 읽었을 땐 건드리지 않는다)
+                    S.forget_password(old.get("cert_name"), name)
+                    saved["pw"] = False
+                    pw_hint.configure(text="자동 입력을 켤 때만 넣으세요")
+                elif p:
+                    saved["pw"] = True
                 S.save_settings(url, name, p, keep(old.get("work_start"), "08:00"), keep(old.get("work_end"), "16:00"), phone.get().strip())
+                if auto.get() and old.get("cert_name") not in (None, "", name):
+                    S.forget_password(old["cert_name"])      # 인증서를 바꾸면 예전 암호는 남기지 않는다
                 S.make_shortcuts()
             except Exception as e:
                 return self.settings_note("저장하지 못했어요: %s" % str(e)[:120], "#c82014")
-            pw.delete(0, "end")
+            old["cert_name"] = name
+            if pw.cget("state") == "normal":
+                pw.delete(0, "end")
             changed = region.get() != region_now
             if changed:
                 self.settings_note("✅ 저장했어요. 지역이 바뀌어 위젯을 다시 켜요…")
                 self.save_pos()
                 self.root.after(600, self.relaunch)
             else:
-                self.settings_note("✅ 저장했어요. 나이스 로그인에 바로 쓰여요.")
+                self.settings_note("✅ 저장했어요. 다음 로그인부터 바로 쓰여요.")
 
         br = tk.Frame(f, bg=PANEL)
         br.pack(fill="x", padx=px(14), pady=(px(14), px(10)))

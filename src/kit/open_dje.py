@@ -147,7 +147,7 @@ def get_pw():
                 return pw
     except (OSError, ValueError):
         pass
-    return keyring.get_password(SERVICE, ACCOUNT)
+    return None          # 업무위젯 설정에서 자동 입력을 켠 경우에만 넣는다
 
 
 def find_exe():
@@ -479,6 +479,7 @@ def main():
     except Exception:
         pass
     dry = "--dry-run" in sys.argv
+    started = time.time()
     print(f"DJE Talk 로그인을 시작합니다. (최대 {WAIT_SECONDS}초)")
     if not is_daejeon():
         print("❌ DJE 메신저는 대전교육청용입니다. ⚙ → 환경설정의 지역이 대전이 아닙니다.")
@@ -504,6 +505,18 @@ def main():
         align_main_window()
         return 0
     time.sleep(0.7)  # 창이 다 그려질 때까지
+
+    if not dry and not get_pw():          # 자동 입력 끔 — 창만 열어 두고 선생님이 직접 넣는다
+        print("⏸  DJE 인증서 창에 암호를 직접 입력해 주세요 (자동 입력 꺼짐)")
+        while time.time() < started + 140:          # 위젯은 150초에 끊는다
+            time.sleep(0.7)
+            m = find_main(include_hidden=True)
+            if find_dialog() is None and m and not on_login_screen(m):
+                print("✅ DJE 메신저에 로그인했습니다")
+                align_main_window()
+                return 0
+        print("❌ 로그인을 확인하지 못했습니다. DJE Talk 창에서 로그인해 주세요.")
+        return 5
 
     parts = inspect(dlg)
     if not parts:
